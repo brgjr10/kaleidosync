@@ -27,12 +27,16 @@ try {
         return () => ipcRenderer.off('audio:error', handler);
       }
     },
-  sketches: {
-    getCatalog: () => ipcRenderer.invoke('sketches:get-catalog')
-  }
-});
+    sketches: {
+      getCatalog: () => ipcRenderer.invoke('sketches:get-catalog')
+    },
+    app: {
+      getVersion: () => ipcRenderer.invoke('app:get-version'),
+      quit: () => ipcRenderer.invoke('app:quit')
+    }
+  });
 
-console.log('[Preload] Successfully exposed kaleidosync API');
+  console.log('[Preload] Successfully exposed kaleidosync API');
 } catch (err) {
   console.error('[Preload] Failed to expose API:', err);
 }
