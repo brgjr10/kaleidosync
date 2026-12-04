@@ -252,6 +252,16 @@ ipcMain.handle('audio:mpris-command', async (event, command) => {
   return result;
 });
 
+// App info IPC handlers
+ipcMain.handle('app:get-version', async () => {
+  return app.getVersion();
+});
+
+ipcMain.handle('app:quit', async () => {
+  app.quit();
+  return { success: true };
+});
+
 // IPC handlers for sketches
 ipcMain.handle('sketches:get-catalog', async () => {
   const catalogPath = join(__dirname, 'assets', 'sketches.json');

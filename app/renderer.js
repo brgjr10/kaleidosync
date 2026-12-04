@@ -58,6 +58,7 @@ const debugBPM = document.getElementById('debug-bpm');
 
 let uiVisible = true;
 let audioCapturing = false;
+    if (analyticsCleanup) { analyticsCleanup(); analyticsCleanup = null; }
 let currentBPM = 0;
 let hiddenPanelTimer = null;
 let hiddenPanelPinned = false;
@@ -263,6 +264,7 @@ function updateSketchUI() {
 // mid-capture). Shared by startAudioCapture's catch and the audio:error path.
 function handleCaptureFailure(message) {
   audioCapturing = false;
+    if (analyticsCleanup) { analyticsCleanup(); analyticsCleanup = null; }
   stopMprisMetadataPolling();
   playbackControls.classList.add('hidden');
   hiddenModeControls.classList.add('hidden');
@@ -290,7 +292,7 @@ async function startAudioCapture() {
     const result = await window.kaleidosync.audio.startCapture(sourceId);
 
     // Listen for analytics updates
-    window.kaleidosync.audio.onAnalyticsUpdate((data) => {
+    analyticsCleanup = window.kaleidosync.audio.onAnalyticsUpdate((data) => {
       updateAudioUI(data);
     });
 
@@ -305,6 +307,7 @@ async function startAudioCapture() {
 }
 
 let mprisMetadataInterval = null;
+let analyticsCleanup = null;
 let mprisMetadataRetryCount = 0;
 const MPRIS_MAX_RETRIES = 12;
 
@@ -417,6 +420,7 @@ async function stopAudioCapture() {
   try {
     await window.kaleidosync.audio.stopCapture();
     audioCapturing = false;
+    if (analyticsCleanup) { analyticsCleanup(); analyticsCleanup = null; }
     playbackControls.classList.add('hidden');
     hiddenModeControls.classList.add('hidden');
     if (hiddenPanelTimer) clearTimeout(hiddenPanelTimer);
@@ -456,14 +460,10 @@ function updateAudioUI(data) {
     renderer.setExternalUniforms({
       stream: data.stream,
       volume: data.volume,
-      iStream: data.stream,
-      iVolume: data.volume,
       bass: data.bass || 0,
       treble: data.treble || 0,
-      iBass: data.bass || 0,
-      iTreble: data.treble || 0,
-      iBpm: data.bpm || 0,
-      iBeat: data.beat || 0,
+      bpm: data.bpm || 0,
+      beat: data.beat || 0,
       iSpeed: data.bpm ? data.bpm / 60 : 0  // beats per second -> visual speed
     });
   }

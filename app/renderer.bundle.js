@@ -20524,6 +20524,10 @@ vec2 k_uv() {
   var debugBPM = document.getElementById("debug-bpm");
   var uiVisible = true;
   var audioCapturing = false;
+  if (analyticsCleanup) {
+    analyticsCleanup();
+    analyticsCleanup = null;
+  }
   var currentBPM = 0;
   var hiddenPanelTimer = null;
   var hiddenPanelPinned = false;
@@ -20677,6 +20681,10 @@ vec2 k_uv() {
   }
   function handleCaptureFailure(message) {
     audioCapturing = false;
+    if (analyticsCleanup) {
+      analyticsCleanup();
+      analyticsCleanup = null;
+    }
     stopMprisMetadataPolling();
     playbackControls.classList.add("hidden");
     hiddenModeControls.classList.add("hidden");
@@ -20698,7 +20706,7 @@ vec2 k_uv() {
       btnAudioStart.disabled = true;
       audioDeviceSelect.classList.add("hidden");
       const result = await window.kaleidosync.audio.startCapture(sourceId);
-      window.kaleidosync.audio.onAnalyticsUpdate((data) => {
+      analyticsCleanup = window.kaleidosync.audio.onAnalyticsUpdate((data) => {
         updateAudioUI(data);
       });
       startMprisMetadataPolling();
@@ -20710,6 +20718,7 @@ vec2 k_uv() {
     }
   }
   var mprisMetadataInterval = null;
+  var analyticsCleanup = null;
   var mprisMetadataRetryCount = 0;
   var MPRIS_MAX_RETRIES = 12;
   function startMprisMetadataPolling() {
@@ -20798,6 +20807,10 @@ vec2 k_uv() {
     try {
       await window.kaleidosync.audio.stopCapture();
       audioCapturing = false;
+      if (analyticsCleanup) {
+        analyticsCleanup();
+        analyticsCleanup = null;
+      }
       playbackControls.classList.add("hidden");
       hiddenModeControls.classList.add("hidden");
       if (hiddenPanelTimer) clearTimeout(hiddenPanelTimer);
@@ -20831,14 +20844,10 @@ vec2 k_uv() {
       renderer.setExternalUniforms({
         stream: data.stream,
         volume: data.volume,
-        iStream: data.stream,
-        iVolume: data.volume,
         bass: data.bass || 0,
         treble: data.treble || 0,
-        iBass: data.bass || 0,
-        iTreble: data.treble || 0,
-        iBpm: data.bpm || 0,
-        iBeat: data.beat || 0,
+        bpm: data.bpm || 0,
+        beat: data.beat || 0,
         iSpeed: data.bpm ? data.bpm / 60 : 0
         // beats per second -> visual speed
       });
