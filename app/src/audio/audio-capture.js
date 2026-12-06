@@ -52,7 +52,15 @@ class AudioCapture extends EventEmitter {
 
     // Silence threshold - idle PipeWire nodes emit a noise floor;
     // below this RMS we treat the frame as silent (volume = 0).
-    this.SILENCE_THRESHOLD = 0.001;
+    this.SILENCE_THRESHOLD = 0.005;
+
+    // Sustained silence detection: number of consecutive silent frames
+    // before forcing state to zero. At 60fps, 30 frames = 500ms.
+    this.silenceFrameCount = 0;
+    this.SUSTAINED_SILENCE_FRAMES = 30; // ~500ms at 60fps
+
+    // Stream decay factor - applied each frame when silent to bring stream back to 0
+    this.STREAM_DECAY = 0.95;
 
     // Playback gating for app sources (Spotify, etc.): the backend reports
     // play/pause state and the frame is forced silent when not playing.
@@ -405,6 +413,30 @@ class AudioCapture extends EventEmitter {
     const rms = Math.sqrt(sum / frameCount);
     const volume = rms < this.SILENCE_THRESHOLD ? 0 : Math.min(1, rms * 10);
 
+    // Track sustained silence
+    const isSilent = volume === 0;
+    if (isSilent) {
+      this.silenceFrameCount++;
+    } else {
+      this.silenceFrameCount = 0;
+    }
+
+    // If sustained silence detected, force all state to zero
+    if (this.silenceFrameCount >= this.SUSTAINED_SILENCE_FRAMES) {
+      this.state.volume = 0;
+      this.state.stream = 0;
+      this.state.level = 0;
+      this.state.bass = 0;
+      this.state.treble = 0;
+      this.bassPeak = 0;
+      this.treblePeak = 0;
+      this.bassLpState = 0;
+      this.trebleHpState = 0;
+      this.trebleHpInput1 = 0;
+      this.volumeBuffer = [];
+      return;
+    }
+
     // Frequency band analysis (bass/treble split) — real-time per-frame filtering
     const sampleRate = this.config.sampleRate || 48000;
     const lpAlpha = Math.exp(-2 * Math.PI * 80 / sampleRate);
@@ -446,6 +478,12 @@ class AudioCapture extends EventEmitter {
     // Light smoothing to reduce frame-to-frame jitter without lag.
     this.state.bass = this.state.bass * 0.6 + bassLevel * 0.4;
     this.state.treble = this.state.treble * 0.6 + trebleLevel * 0.4;
+
+    // Decay bass/treble during silence
+    if (isSilent) {
+      this.state.bass *= 0.9;
+      this.state.treble *= 0.9;
+    }
 
     // BPM / beat detection: track bass energy envelope
     this.updateBpm(bassRms);
@@ -501,6 +539,12 @@ class AudioCapture extends EventEmitter {
 
     this.state.stream += Math.pow(clampedRaw, 0.75) / 10;
     this.state.stream = Number(this.state.stream.toFixed(3));
+
+    // Apply stream decay during silence to bring it back to 0
+    if (isSilent) {
+      this.state.stream *= this.STREAM_DECAY;
+      this.state.stream = Number(this.state.stream.toFixed(3));
+    }
 
     this.state.level = volume;
     this.state.tapped = true;
