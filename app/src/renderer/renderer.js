@@ -410,16 +410,33 @@ export class Renderer {
     if (this.uniforms.resolution) this.uniforms.resolution.value.set(w, h);
     if (this.uniforms.time) this.uniforms.time.value = time;
     
-    // Stream: use actual audio value (no fallback - silent audio = no motion)
-    // Volume: use actual audio value (no fallback)
+    // Stream/Volume: copy from internal uniforms (set via setExternalUniforms)
+    // Silent audio = no motion (values will be 0 from audio capture)
+    if (this.uniforms.stream !== undefined && this.uniforms.iStream !== undefined) {
+      this.uniforms.iStream.value = this.uniforms.stream.value;
+    }
+    if (this.uniforms.volume !== undefined && this.uniforms.iVolume !== undefined) {
+      this.uniforms.iVolume.value = this.uniforms.volume.value;
+    }
+    if (this.uniforms.bass !== undefined && this.uniforms.iBass !== undefined) {
+      this.uniforms.iBass.value = this.uniforms.bass.value;
+    }
+    if (this.uniforms.treble !== undefined && this.uniforms.iTreble !== undefined) {
+      this.uniforms.iTreble.value = this.uniforms.treble.value;
+    }
+    if (this.uniforms.bpm !== undefined && this.uniforms.iBpm !== undefined) {
+      this.uniforms.iBpm.value = this.uniforms.bpm.value;
+    }
+    if (this.uniforms.beat !== undefined && this.uniforms.iBeat !== undefined) {
+      this.uniforms.iBeat.value = this.uniforms.beat.value;
+    }
+    if (this.uniforms.iSpeed !== undefined && this.uniforms.bpm !== undefined) {
+      this.uniforms.iSpeed.value = (this.uniforms.bpm.value || 0) / 60;
+    }
     
     // Shadertoy uniforms
     if (this.uniforms.iResolution) this.uniforms.iResolution.value.set(w, h, w / h);
     if (this.uniforms.iTime) this.uniforms.iTime.value = time;
-    
-    // iStream/iVolume: use actual audio values (no fallback)
-    
-    // Bass/treble: pass through to shader uniforms via setExternalUniforms
     
     // Update material uniforms
     for (const key of Object.keys(this.uniforms)) {
