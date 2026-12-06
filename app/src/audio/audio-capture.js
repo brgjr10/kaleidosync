@@ -437,6 +437,19 @@ class AudioCapture extends EventEmitter {
       return;
     }
 
+    // Early return for silent frames: apply decay, skip all analysis
+    if (isSilent) {
+      // Decay existing state
+      this.state.volume *= 0.9;
+      this.state.stream *= this.STREAM_DECAY;
+      this.state.bass *= 0.9;
+      this.state.treble *= 0.9;
+      this.state.level = 0;
+      this.state.tapped = true;
+      // Don't push to volumeBuffer, don't compute bass/treble, don't run adaptive
+      return;
+    }
+
     // Frequency band analysis (bass/treble split) — real-time per-frame filtering
     const sampleRate = this.config.sampleRate || 48000;
     const lpAlpha = Math.exp(-2 * Math.PI * 80 / sampleRate);
