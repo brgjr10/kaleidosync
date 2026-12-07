@@ -22,7 +22,7 @@ function sanitizeHtml(str) {
   if (typeof str !== 'string') return '';
   // Whitelist: alphanumeric, space, and common safe punctuation
   return str
-    .replace(/[^a-zA-Z0-9\s\-._~:/?#\[\]@!$&'()*+,;=%]/g, '')
+    .replace(/[^\]a-zA-Z0-9\s\-._~:/?#[@!$&'()*+,;=%]/gu, '')
     .slice(0, 500);
 }
 
@@ -34,7 +34,7 @@ function sanitizeAttribute(str) {
   if (typeof str !== 'string') return '';
   // Whitelist for URL-safe characters
   return str
-    .replace(/[^a-zA-Z0-9\-._~:/?#\[\]@!$&'()*+,;=%]/g, '')
+    .replace(/[^\]a-zA-Z0-9\-._~:/?#[@!$&'()*+,;=%]/gu, '')
     .slice(0, 500);
 }
 

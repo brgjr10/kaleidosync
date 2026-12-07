@@ -320,7 +320,7 @@ export class Renderer {
           j += 1;
           continue;
         }
-        if (two === '//') { stripped += '  '; j += 2; break; } // rest of line is comment
+        if (two === '//') { break; } // rest of line is comment
         if (two === '/*') { blockState = true; stripped += '  '; j += 2; continue; }
         const ch = line[j];
         if (ch === '"') {
