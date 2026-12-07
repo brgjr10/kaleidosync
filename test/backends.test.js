@@ -154,12 +154,20 @@ test('app sources are gated to silence while paused', () => {
   assert.ok(analytics.volume > 0, 'unpaused app audio should register');
 });
 
-test('monitor sources are never gated', () => {
+test('monitor sources are gated when not playing to avoid idle noise', () => {
   const capture = new AudioCapture();
   capture.selectedSourceType = 'monitor';
   capture.playing = false;
   capture.processAudioFrame(F32LE_48K_STEREO(0.05, 0.8));
-  assert.ok(capture.getAnalytics().volume > 0);
+  assert.equal(capture.getAnalytics().volume, 0);
+  assert.equal(capture.getAnalytics().level, 0);
+  assert.equal(capture.getAnalytics().bass, 0);
+  assert.equal(capture.getAnalytics().treble, 0);
+
+  // When playing, monitor sources should work normally
+  capture.playing = true;
+  capture.processAudioFrame(F32LE_48K_STEREO(0.05, 0.8));
+  assert.ok(capture.getAnalytics().volume > 0, 'monitor audio active when playing');
 });
 
 test('startCapture explains a missing source with backend detail', async () => {
