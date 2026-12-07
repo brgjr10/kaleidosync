@@ -129,13 +129,21 @@ test('AudioCapture: app source gated to silence when not playing', () => {
   assert.ok(analytics.volume > 0, 'unpaused app audio should register');
 });
 
-test('AudioCapture: monitor sources never gated', () => {
+test('AudioCapture: monitor sources gated when not playing', () => {
   const capture = makeMockAudioCapture();
   capture.selectedSourceType = 'monitor';
   capture.playing = false;
 
   capture.processAudioFrame(F32LE_48K_STEREO(0.05, 0.8));
-  assert.ok(capture.getAnalytics().volume > 0, 'monitor audio always active');
+  assert.equal(capture.getAnalytics().volume, 0, 'monitor audio gated when not playing');
+  assert.equal(capture.getAnalytics().level, 0);
+  assert.equal(capture.getAnalytics().bass, 0);
+  assert.equal(capture.getAnalytics().treble, 0);
+
+  // When playing, monitor sources should work normally
+  capture.playing = true;
+  capture.processAudioFrame(F32LE_48K_STEREO(0.05, 0.8));
+  assert.ok(capture.getAnalytics().volume > 0, 'monitor audio active when playing');
 });
 
 test('AudioCapture: NaN samples sanitized before filter accumulation', () => {
