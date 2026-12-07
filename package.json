@@ -2,7 +2,10 @@
   "name": "kaleidosync-desktop",
   "version": "2.0.0",
   "description": "Standalone desktop app for Kaleidosync visuals synced to system audio",
-  "author": { "name": "Brodie", "email": "brgjr10@users.noreply.github.com" },
+  "author": {
+    "name": "Brodie",
+    "email": "brgjr10@users.noreply.github.com"
+  },
   "homepage": "https://github.com/brgjr10/kaleidosync",
   "type": "module",
   "main": "app/main.js",
@@ -24,11 +27,13 @@
     "three": "^0.165.0"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.65.2",
     "electron": "^45.6.1",
     "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
     "eslint": "^10.16.0",
+    "globals": "^17.15.0",
     "typescript": "^7.0.2"
   },
   "build": {

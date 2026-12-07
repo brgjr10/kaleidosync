@@ -1,0 +1,1816 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kaleidosync Full Stack Architecture</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  
+  :root {
+    --bg: #0d0d0f;
+    --bg-elevated: #141418;
+    --bg-card: #1a1a20;
+    --border: #2a2a35;
+    --border-bright: #3a3a4a;
+    --text: #e8e8ec;
+    --text-muted: #8a8a9a;
+    --text-dim: #5a5a6a;
+    --accent: #00d4aa;
+    --accent-dim: #00d4aa40;
+    --accent-glow: #00d4aa80;
+    --orange: #ff9f1c;
+    --orange-dim: #ff9f1c40;
+    --red: #ff4d6a;
+    --red-dim: #ff4d6a40;
+    --purple: #b877ff;
+    --purple-dim: #b877ff40;
+    --blue: #4da6ff;
+    --blue-dim: #4da6ff40;
+    --green: #00d4aa;
+    --green-dim: #00d4aa40;
+    --yellow: #ffe066;
+  }
+  
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f5f5f7;
+      --bg-elevated: #ffffff;
+      --bg-card: #fafafa;
+      --border: #e0e0e5;
+      --border-bright: #d0d0d5;
+      --text: #1d1d1f;
+      --text-muted: #6e6e73;
+      --text-dim: #86868b;
+      --accent: #00a388;
+      --accent-dim: #00a38830;
+      --accent-glow: #00a38860;
+    }
+  }
+  
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    padding: 40px 20px;
+    line-height: 1.5;
+  }
+  
+  .container {
+    max-width: 1600px;
+    margin: 0 auto;
+  }
+  
+  header {
+    text-align: center;
+    margin-bottom: 48px;
+    padding-bottom: 32px;
+    border-bottom: 1px solid var(--border);
+  }
+  
+  h1 {
+    font-size: 2.5rem;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    background: linear-gradient(135deg, var(--text) 0%, var(--accent) 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    margin-bottom: 8px;
+  }
+  
+  .subtitle {
+    font-size: 1.1rem;
+    color: var(--text-muted);
+    max-width: 700px;
+    margin: 0 auto;
+  }
+  
+  .version-badge {
+    display: inline-block;
+    margin-top: 16px;
+    padding: 6px 16px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    font-size: 0.85rem;
+    color: var(--text-muted);
+  }
+  
+  /* Architecture layers */
+  .architecture {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+  
+  .layer {
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    overflow: hidden;
+    transition: transform 0.2s, box-shadow 0.2s;
+  }
+  
+  .layer:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3);
+    border-color: var(--border-bright);
+  }
+  
+  .layer-header {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 20px 28px;
+    background: linear-gradient(90deg, var(--bg-card) 0%, var(--bg-elevated) 100%);
+    border-bottom: 1px solid var(--border);
+    cursor: pointer;
+    user-select: none;
+  }
+  
+  .layer-number {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    font-size: 1.25rem;
+    flex-shrink: 0;
+    box-shadow: 0 4px 16px var(--accent-glow);
+  }
+  
+  .layer-number.linux { background: linear-gradient(135deg, #2d5a27, #3d7a36); }
+  .layer-number.windows { background: linear-gradient(135deg, #005a9e, #0078d4); }
+  .layer-number.macos { background: linear-gradient(135deg, #1d1d1f, #424245); }
+  .layer-number.native { background: linear-gradient(135deg, #5a2d00, #8b4500); }
+  .layer-number.main { background: linear-gradient(135deg, #2d0a4a, #4a148c); }
+  .layer-number.ipc { background: linear-gradient(135deg, #0a4a4a, #00695c); }
+  .layer-number.renderer { background: linear-gradient(135deg, #4a2d00, #7b3f00); }
+  .layer-number.visual { background: linear-gradient(135deg, #004a2d, #00693d); }
+  
+  .layer-title {
+    flex: 1;
+  }
+  
+  .layer-title h2 {
+    font-size: 1.25rem;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    margin-bottom: 4px;
+  }
+  
+  .layer-title .layer-desc {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+  }
+  
+  .layer-toggle {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  
+  .layer-toggle:hover {
+    background: var(--bg-card);
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  
+  .layer-toggle svg {
+    transition: transform 0.2s;
+  }
+  
+  .layer.open .layer-toggle svg {
+    transform: rotate(180deg);
+  }
+  
+  .layer-content {
+    padding: 28px;
+    max-height: 0;
+    overflow: hidden;
+    transition: max-height 0.4s ease-out;
+  }
+  
+  .layer.open .layer-content {
+    max-height: 2000px;
+    transition: max-height 0.6s ease-in;
+  }
+  
+  /* Component grid */
+  .component-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: 20px;
+  }
+  
+  .component {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+    transition: all 0.2s;
+    position: relative;
+  }
+  
+  .component:hover {
+    border-color: var(--accent);
+    box-shadow: 0 8px 24px rgba(0, 212, 170, 0.1);
+  }
+  
+  .component.primary {
+    border-color: var(--accent);
+    background: var(--accent-dim);
+  }
+  
+  .component.native {
+    border-color: var(--orange);
+    background: var(--orange-dim);
+  }
+  
+  .component.metadata {
+    border-color: var(--purple);
+    background: var(--purple-dim);
+  }
+  
+  .component.audio {
+    border-color: var(--blue);
+    background: var(--blue-dim);
+  }
+  
+  .component.ui {
+    border-color: var(--yellow);
+    background: rgba(255, 224, 102, 0.1);
+  }
+  
+  .component-header {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  
+  .component-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    font-size: 1.25rem;
+  }
+  
+  .component-icon.primary { background: var(--accent-dim); color: var(--accent); }
+  .component-icon.native { background: var(--orange-dim); color: var(--orange); }
+  .component-icon.metadata { background: var(--purple-dim); color: var(--purple); }
+  .component-icon.audio { background: var(--blue-dim); color: var(--blue); }
+  .component-icon.ui { background: var(--yellow-dim); color: #b8860b; }
+  .component-icon.secondary { background: var(--border); color: var(--text-muted); }
+  
+  .component-info h3 {
+    font-size: 0.95rem;
+    font-weight: 600;
+    margin-bottom: 4px;
+  }
+  
+  .component-info .file-path {
+    font-size: 0.75rem;
+    color: var(--text-dim);
+    font-family: "SF Mono", "Fira Code", monospace;
+  }
+  
+  .component-details {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  
+  .detail-row {
+    display: flex;
+    gap: 12px;
+    padding: 8px 10px;
+    background: var(--bg-elevated);
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    font-size: 0.8rem;
+  }
+  
+  .detail-label {
+    color: var(--text-muted);
+    min-width: 100px;
+    font-weight: 500;
+  }
+  
+  .detail-value {
+    color: var(--text);
+    font-family: "SF Mono", "Fira Code", monospace;
+    word-break: break-word;
+  }
+  
+  .detail-value.code {
+    background: var(--bg);
+    padding: 2px 6px;
+    border-radius: 4px;
+  }
+  
+  .method-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  
+  .method-tag {
+    padding: 3px 10px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-size: 0.7rem;
+    font-family: "SF Mono", "Fira Code", monospace;
+    color: var(--accent);
+    transition: all 0.15s;
+  }
+  
+  .method-tag:hover {
+    background: var(--accent);
+    color: var(--bg);
+    border-color: var(--accent);
+  }
+  
+  /* Data flow section */
+  .data-flow {
+    margin-top: 24px;
+    padding: 20px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+  }
+  
+  .data-flow-title {
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--accent);
+    margin-bottom: 16px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  
+  .flow-diagram {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.8rem;
+    font-family: "SF Mono", "Fira Code", monospace;
+    line-height: 2;
+  }
+  
+  .flow-step {
+    padding: 6px 12px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+    white-space: nowrap;
+    transition: all 0.2s;
+  }
+  
+  .flow-step.hardware { border-color: var(--orange); color: var(--orange); }
+  .flow-step.native { border-color: var(--purple); color: var(--purple); }
+  .flow-step.nodejs { border-color: var(--blue); color: var(--blue); }
+  .flow-step.ipc { border-color: var(--accent); color: var(--accent); }
+  .flow-step.renderer { border-color: var(--yellow); color: #b8860b; }
+  .flow-step.visual { border-color: var(--green); color: var(--green); }
+  
+  .flow-arrow {
+    color: var(--text-dim);
+    font-size: 1rem;
+    flex-shrink: 0;
+  }
+  
+  /* Platform tabs */
+  .platform-tabs {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 20px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+  }
+  
+  .platform-tab {
+    padding: 8px 16px;
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text-muted);
+    font-size: 0.85rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  
+  .platform-tab:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  
+  .platform-tab.active {
+    background: var(--accent-dim);
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  
+  .platform-panel {
+    display: none;
+  }
+  
+  .platform-panel.active {
+    display: block;
+    animation: fadeIn 0.2s ease;
+  }
+  
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  
+  /* Legend */
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 20px 28px;
+    background: var(--bg-elevated);
+    border-top: 1px solid var(--border);
+  }
+  
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+  }
+  
+  .legend-color {
+    width: 14px;
+    height: 14px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  
+  /* Responsive */
+  @media (max-width: 768px) {
+    body { padding: 20px 12px; }
+    h1 { font-size: 1.75rem; }
+    .layer-header { padding: 16px 20px; }
+    .layer-content { padding: 20px; }
+    .component-grid { grid-template-columns: 1fr; }
+    .flow-diagram { font-size: 0.7rem; }
+    .flow-step { padding: 4px 8px; }
+  }
+  
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--border-bright); }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>Kaleidosync Full Stack Architecture</h1>
+    <p class="subtitle">Real-time audio-reactive visualizer — from OS audio capture to GLSL shader output, across Linux, Windows, and macOS</p>
+    <span class="version-badge">v2.0 — Electron + Three.js + Native Audio Backends</span>
+  </header>
+
+  <div class="architecture">
+    <!-- Layer 1: OS Audio Layer -->
+    <section class="layer" data-layer="1">
+      <div class="layer-header" onclick="toggleLayer(this)">
+        <div class="layer-number linux">1</div>
+        <div class="layer-title">
+          <h2>OS Audio Layer (Platform Specific)</h2>
+          <p class="layer-desc">System-level audio capture APIs and metadata transport controls — each platform uses completely different subsystems</p>
+        </div>
+        <button class="layer-toggle" aria-label="Toggle layer details">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+      </div>
+      <div class="layer-content">
+        <div class="platform-tabs">
+          <button class="platform-tab active" data-platform="linux" onclick="showPlatform(this)">Linux</button>
+          <button class="platform-tab" data-platform="windows" onclick="showPlatform(this)">Windows</button>
+          <button class="platform-tab" data-platform="macos" onclick="showPlatform(this)">macOS</button>
+        </div>
+        
+        <div class="platform-panel active" data-platform="linux">
+          <div class="component-grid">
+            <div class="component audio">
+              <div class="component-header">
+                <div class="component-icon audio">🎵</div>
+                <div class="component-info">
+                  <h3>PipeWire (Primary)</h3>
+                  <div class="file-path">pw-dump / pw-record</div>
+                </div>
+              </div>
+              <div class="component-details">
+                <div class="detail-row">
+                  <span class="detail-label">Capture Tool</span>
+                  <span class="detail-value code">pw-record</span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Enumeration</span>
+                  <span class="detail-value code">pw-dump -N</span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Format</span>
+                  <span class="detail-value">Float32LE, 48kHz, 2ch</span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Source Types</span>
+                  <span class="detail-value">Application sink inputs, audio sinks</span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Node Classes</span>
+                  <span class="detail-value">Stream/Output/Audio, Audio/SinkInput, Audio/Sink</span>
+                </div>
+              </div>
+            </div>
+            
+            <div class="component audio">
+              <div class="component-header">
+                <div class="component-icon audio">🔊</div>
+                <div class="component-info">
+                  <h3>PulseAudio (Fallback)</h3>
+                  <div class="file-path">pactl / parec</div>
+                </div>
+              </div>
+              <div class="component-details">
+                <div class="detail-row">
+                  <span class="detail-label">Capture Tool</span>
+                  <span class="detail-value code">parec</span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Enumeration</span>
+                  <span class="detail-value code">pactl list short sources</span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Format</span>
+                  <span class="detail-value">Float32LE, 48kHz, 2ch</span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Source Types</span>
+                  <span class="detail-value">Monitor devices (.monitor suffix)</span>
+                </div>
+              </div>
+            </div>
+            
+            <div class="component metadata">
+              <div class="component-header">
+                <div class="component-icon metadata">🎮</div>
+                <div class="component-info">
+                  <h3>MPRIS via D-Bus</h3>
+                  <div class="file-path">gdbus (glib2)</div>
+                </div>
+              </div>
+              <div class="component-details">
+                <div class="detail-row">
+                  <span class="detail-label">Interface</span>
+                  <span class="detail-value code">org.mpris.MediaPlayer2</span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Metadata Query</span>
+                  <span class="detail-value code">Properties.Get(Metadata)</span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Playback Status</span>
+                  <span class="detail-value code">Properties.Get(PlaybackStatus)</span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Transport Commands</span>
+                  <span class="detail-value">PlayPause, Next, Previous, Stop</span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Supported Apps</span>
+                  <span class="detail-value">Spotify, VLC, mpv, Rhythmbox, 30+ players</span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Flatpak Support</span>
+                  <span class="detail-value">Dynamic destination resolution (spotify.Spotify)</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        
+        <div class="platform-panel" data-platform="windows">
+          <div class="component-grid">
+            <div class="component audio">
+              <div class="component-header">
+                <div class="component-icon audio">🎵</div>
+                <div class="component-info">
+                  <h3>WASAPI Loopback</h3>
+                  <div class="file-path">kaleidosync-wasapi.exe (C)</div>
+                </div>
+              </div>
+              <div class="component-details">
+                <div class="detail-row">
+                  <span class="detail-label">Capture Method</span>
+                  <span class="detail-value">IAudioClient3 + IAudioCaptureClient</span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Loopback Modes</span>
+                  <span class="detail-value">System endpoint + per-process (Win10 2004+)</span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Format</span>
+                  <span class="detail-value">Float32, 48kHz, 2ch (stdout)</span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Source Types</span>
+                  <span class="detail-value">endpoint:N (system), pid:N (per-app)</span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Requires</span>
+                  <span class="detail-value">Output device enabled in Sound settings</span>
+                </div>
+              </div>
+            </div>
+            
+            <div class="component metadata">
+              <div class="component-header">
+                <div class="component-icon metadata">🎮</div>
+                <div class="component-info">
+                  <h3>SMTC (System Media Transport Controls)</h3>
+                  <div class="file-path">smtc.ps1 (PowerShell)</div>
+                </div>
+              </div>
+              <div class="component-details">
+                <div class="detail-row">
+                  <span class="detail-label">API</span>
+                  <span class="detail-value">Windows.Media.Playback + SMTC</span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Watch Mode</span>
+                  <span class="detail-value">Real-time session updates via PowerShell</span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Metadata Fields</span>
+                  <span class="detail-value">title, artist, album, status, appId, pid</span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Transport Commands</span>
+                  <span class="detail-value">playpause, next, previous (per-PID)</span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Session Filtering</span>
+                  <span class="detail-value">Matches by PID for per-app loopback sources</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        
+        <div class="platform-panel" data-platform="macos">
+          <div class="component-grid">
+            <div class="component audio primary">
+              <div class="component-header">
+                <div class="component-icon primary">🎵</div>
+                <div class="component-info">
+                  <h3>ScreenCaptureKit (Primary)</h3>
+                  <div class="file-path">kaleidosync-sckit (Swift)</div>
+                </div>
+              </div>
+              <div class="component-details">
+                <div class="detail-row">
+                  <span class="detail-label">Framework</span>
+                  <span class="detail-value">ScreenCaptureKit + CoreMedia + AVFAudio</span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Capture Modes</span>
+                  <span class="detail-value">System audio + per-app (bundleID/PID)</span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Format</span>
+                  <span class="detail-value">Float32, 48kHz, 2ch (stdout)</span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Permission</span>
+                  <span class="detail-value">Screen Recording (TCC)</span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Auto-compile</span>
+                  <span class="detail-value">swiftc -O -target arm64/x86_64-apple-macos13</span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Source Types</span>
+                  <span class="detail-value">system, pid:N, bundleID</span>
+                </div>
+              </div>
+            </div>
+            
+            <div class="component audio">
+              <div class="component-header">
+                <div class="component-icon audio">🔊</div>
+                <div class="component-info">
+                  <h3>ffmpeg avfoundation (Fallback)</h3>
+                  <div class="file-path">ffmpeg -f avfoundation</div>
+                </div>
+              </div>
+              <div class="component-details">
+                <div class="detail-row">
+                  <span class="detail-label">Capture Method</span>
+                  <span class="detail-value">avfoundation input devices</span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Limitation</span>
+                  <span class="detail-value">Input devices only (no system audio)</span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Workaround</span>
+                  <span class="detail-value">BlackHole/virtual loopback device required</span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Format</span>
+                  <span class="detail-value">f32le, 48kHz, 2ch (stdout)</span>
+                </div>
+              </div>
+            </div>
+            
+            <div class="component metadata">
+              <div class="component-header">
+                <div class="component-icon metadata">🎮</div>
+                <div class="component-info">
+                  <h3>AppleScript (Metadata)</h3>
+                  <div class="file-path">osascript</div>
+                </div>
+              </div>
+              <div class="component-details">
+                <div class="detail-row">
+                  <span class="detail-label">Supported Apps</span>
+                  <span class="detail-value">Spotify, Apple Music</span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Query</span>
+                  <span class="detail-value code">player state, track name, artist, album</span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Commands</span>
+                  <span class="detail-value">playpause, next track, previous track</span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Note</span>
+                  <span class="detail-value">Only works with ScreenCaptureKit helper</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        
+        <div class="data-flow">
+          <div class="data-flow-title">🔄 Data Flow: Hardware → Native Binary</div>
+          <div class="flow-diagram" id="flow-os">
+            <span class="flow-step hardware">Audio Hardware</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step native">OS API (PipeWire/WASAPI/SCK)</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step native">Native Binary stdout</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step nodejs">Float32LE 48kHz stereo</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Layer 2: Native Binaries -->
+    <section class="layer" data-layer="2">
+      <div class="layer-header" onclick="toggleLayer(this)">
+        <div class="layer-number native">2</div>
+        <div class="layer-title">
+          <h2>Native Binaries (Compiled)</h2>
+          <p class="layer-desc">Platform-specific executables that bridge OS audio APIs to stdout — compiled from C (Windows) and Swift (macOS)</p>
+        </div>
+        <button class="layer-toggle" aria-label="Toggle layer details">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+      </div>
+      <div class="layer-content">
+        <div class="component-grid">
+          <div class="component native">
+            <div class="component-header">
+              <div class="component-icon native">🪟</div>
+              <div class="component-info">
+                <h3>kaleidosync-wasapi.exe</h3>
+                <div class="file-path">native/windows/kaleidosync-wasapi.c</div>
+              </div>
+            </div>
+            <div class="component-details">
+              <div class="detail-row">
+                <span class="detail-label">Language</span>
+                <span class="detail-value">C (MSVC / mingw-w64)</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Entry Points</span>
+                <span class="detail-value">--list, --capture &lt;id&gt;, --check</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Key APIs</span>
+                <span class="detail-value">IAudioClient3, IAudioCaptureClient, IMMDeviceEnumerator</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Per-App Loopback</span>
+                <span class="detail-value">IAudioClient3::SetClientProcessId (Win10 19041+)</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Build</span>
+                <span class="detail-value code">npm run build:native (mingw-w64)</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Distribution</span>
+                <span class="detail-value">Packed in asar.unpacked, resolved at runtime</span>
+              </div>
+            </div>
+          </div>
+          
+          <div class="component native">
+            <div class="component-header">
+              <div class="component-icon native">🍎</div>
+              <div class="component-info">
+                <h3>kaleidosync-sckit</h3>
+                <div class="file-path">native/macos/kaleidosync-sckit.swift</div>
+              </div>
+            </div>
+            <div class="component-details">
+              <div class="detail-row">
+                <span class="detail-label">Language</span>
+                <span class="detail-value">Swift 5.9+</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Frameworks</span>
+                <span class="detail-value">ScreenCaptureKit, CoreMedia, CoreGraphics, AppKit, AVFAudio</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Entry Points</span>
+                <span class="detail-value">--list, --capture &lt;id&gt;, --check</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Auto-compile</span>
+                <span class="detail-value">First run: swiftc -O -framework ScreenCaptureKit ...</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Caching</span>
+                <span class="detail-value">Compiled binary cached in app.asar.unpacked</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Source ID Format</span>
+                <span class="detail-value">system, pid:N, bundleID</span>
+              </div>
+            </div>
+          </div>
+          
+          <div class="component">
+            <div class="component-header">
+              <div class="component-icon secondary">📜</div>
+              <div class="component-info">
+                <h3>smtc.ps1 (Windows Metadata)</h3>
+                <div class="file-path">native/windows/smtc.ps1</div>
+              </div>
+            </div>
+            <div class="component-details">
+              <div class="detail-row">
+                <span class="detail-label">Language</span>
+                <span class="detail-value">PowerShell 5.1+</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Modes</span>
+                <span class="detail-value">watch (streaming), command (transport)</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Output</span>
+                <span class="detail-value">JSON lines per session update</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Requires</span>
+                <span class="detail-value">PowerShell, Windows.Media.Control</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        
+        <div class="data-flow">
+          <div class="data-flow-title">🔄 Data Flow: Native Binary → Node.js</div>
+          <div class="flow-diagram">
+            <span class="flow-step native">Native Binary</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step nodejs">spawn() stdout (pipe)</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step nodejs">Buffer.concat chunks</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step nodejs">Float32Array (4096 bytes/frame)</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step nodejs">processAudioFrame()</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Layer 3: Node.js Main Process -->
+    <section class="layer" data-layer="3">
+      <div class="layer-header" onclick="toggleLayer(this)">
+        <div class="layer-number main">3</div>
+        <div class="layer-title">
+          <h2>Node.js Main Process (Electron)</h2>
+          <p class="layer-desc">AudioCapture core DSP engine, backend factory, IPC handlers — runs in Electron main process with full Node.js access</p>
+        </div>
+        <button class="layer-toggle" aria-label="Toggle layer details">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+      </div>
+      <div class="layer-content">
+        <div class="component-grid">
+          <div class="component primary">
+            <div class="component-header">
+              <div class="component-icon primary">⚡</div>
+              <div class="component-info">
+                <h3>AudioCapture Class</h3>
+                <div class="file-path">app/src/audio/audio-capture.js</div>
+              </div>
+            </div>
+            <div class="component-details">
+              <div class="detail-row">
+                <span class="detail-label">Inherits</span>
+                <span class="detail-value">EventEmitter</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Frame Rate</span>
+                <span class="detail-value">60 FPS (16.67ms interval)</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Sample Rate</span>
+                <span class="detail-value">48,000 Hz</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Buffer Size</span>
+                <span class="detail-value">4096 bytes (512 frames stereo)</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">DSP Features</span>
+                <span class="detail-value">RMS volume, adaptive stream, bass/treble filters, BPM/beat detection</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Silence Threshold</span>
+                <span class="detail-value">0.005 RMS</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Sustained Silence</span>
+                <span class="detail-value">30 frames (~500ms) → force zero</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Stream Decay</span>
+                <span class="detail-value">0.95/frame during silence</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Playback Gating</span>
+                <span class="detail-value">App sources silenced when paused</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Bass Filter</span>
+                <span class="detail-value">LPF 80Hz, peak-normalized, 0.6/0.4 smoothing</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Treble Filter</span>
+                <span class="detail-value">HPF 2000Hz, peak-normalized, 0.6/0.4 smoothing</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">BPM Detection</span>
+                <span class="detail-value">Bass energy envelope, 30-240 BPM range</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Adaptive Stream</span>
+                <span class="detail-value">Dual-window (ref 2.5s, sample 0.09s), pow 1.4</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Emits</span>
+                <span class="detail-value">'analytics' event @ 60Hz</span>
+              </div>
+            </div>
+          </div>
+          
+          <div class="component">
+            <div class="component-header">
+              <div class="component-icon secondary">🏭</div>
+              <div class="component-info">
+                <h3>Backend Factory</h3>
+                <div class="file-path">app/src/audio/backends/index.js</div>
+              </div>
+            </div>
+            <div class="component-details">
+              <div class="detail-row">
+                <span class="detail-label">Function</span>
+                <span class="detail-value">createBackend(platform)</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Linux</span>
+                <span class="detail-value">LinuxBackend (PipeWire/PulseAudio + MPRIS)</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Windows</span>
+                <span class="detail-value">WindowsBackend (WASAPI + SMTC)</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">macOS</span>
+                <span class="detail-value">DarwinBackend (ScreenCaptureKit + AppleScript)</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Contract</span>
+                <span class="detail-value">init, enumerate, buildCapture, startPolling, stopPolling, getMetadata, sendCommand</span>
+              </div>
+            </div>
+          </div>
+          
+          <div class="component">
+            <div class="component-header">
+              <div class="component-icon secondary">🐧</div>
+              <div class="component-info">
+                <h3>Linux Backend</h3>
+                <div class="file-path">app/src/audio/backends/linux.js</div>
+              </div>
+            </div>
+            <div class="component-details">
+              <div class="detail-row">
+                <span class="detail-label">Capture</span>
+                <span class="detail-value">pw-record (PipeWire) / parec (PulseAudio)</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Enumeration</span>
+                <span class="detail-value">pw-dump -N + pactl list sources</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Metadata</span>
+                <span class="detail-value">gdbus → org.mpris.MediaPlayer2</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Polling</span>
+                <span class="detail-value">500ms interval, dynamic dest resolution</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Fallback</span>
+                <span class="detail-value">pw-record numeric ID → node name</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Source Sorting</span>
+                <span class="detail-value">Apps first, then default monitor</span>
+              </div>
+            </div>
+          </div>
+          
+          <div class="component">
+            <div class="component-header">
+              <div class="component-icon secondary">🪟</div>
+              <div class="component-info">
+                <h3>Windows Backend</h3>
+                <div class="file-path">app/src/audio/backends/windows.js</div>
+              </div>
+            </div>
+            <div class="component-details">
+              <div class="detail-row">
+                <span class="detail-label">Capture</span>
+                <span class="detail-value">kaleidosync-wasapi.exe --capture</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Enumeration</span>
+                <span class="detail-value">kaleidosync-wasapi.exe --list</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Metadata</span>
+                <span class="detail-value">smtc.ps1 -Mode watch (PowerShell)</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Transport</span>
+                <span class="detail-value">smtc.ps1 -Mode command -Pid -Command</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Helper Resolution</span>
+                <span class="detail-value">asar.unpacked → resources → native dir</span>
+              </div>
+            </div>
+          </div>
+          
+          <div class="component">
+            <div class="component-header">
+              <div class="component-icon secondary">🍎</div>
+              <div class="component-info">
+                <h3>macOS Backend</h3>
+                <div class="file-path">app/src/audio/backends/darwin.js</div>
+              </div>
+            </div>
+            <div class="component-details">
+              <div class="detail-row">
+                <span class="detail-label">Capture</span>
+                <span class="detail-value">kaleidosync-sckit (auto-compiled Swift)</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Fallback</span>
+                <span class="detail-value">ffmpeg -f avfoundation (input only)</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Metadata</span>
+                <span class="detail-value">osascript (Spotify/Music only)</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Compile Target</span>
+                <span class="detail-value">arm64/x86_64-apple-macos13</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Permission</span>
+                <span class="detail-value">Screen Recording (TCC)</span>
+              </div>
+            </div>
+          </div>
+          
+          <div class="component">
+            <div class="component-header">
+              <div class="component-icon secondary">🔧</div>
+              <div class="component-info">
+                <h3>Shared Helpers</h3>
+                <div class="file-path">app/src/audio/backends/shared.js</div>
+              </div>
+            </div>
+            <div class="component-details">
+              <div class="detail-row">
+                <span class="detail-label">parseJsonLoose</span>
+                <span class="detail-value">Fault-tolerant JSON parsing</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">preferUnpacked</span>
+                <span class="detail-value">asar.unpacked path resolution</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">runProcess</span>
+                <span class="detail-value">spawn with timeout, stdout/stderr capture</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">stopProcess</span>
+                <span class="detail-value">Cross-platform process termination</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">ensureCompiled</span>
+                <span class="detail-value">Swift auto-compile with caching</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">hasBinary</span>
+                <span class="detail-value">Binary existence check</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        
+        <div class="data-flow">
+          <div class="data-flow-title">🔄 Data Flow: Main Process Pipeline</div>
+          <div class="flow-diagram">
+            <span class="flow-step nodejs">spawn() stdout</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step nodejs">Buffer.concat chunks</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step nodejs">processAudioFrame(Float32Array)</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step nodejs">DSP: volume/stream/bass/treble/bpm</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step nodejs">analytics object</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step ipc">emit('analytics') @ 60Hz</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step ipc">webContents.send('audio:analytics-update')</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Layer 4: IPC Bridge -->
+    <section class="layer" data-layer="4">
+      <div class="layer-header" onclick="toggleLayer(this)">
+        <div class="layer-number ipc">4</div>
+        <div class="layer-title">
+          <h2>IPC Bridge (contextBridge)</h2>
+          <p class="layer-desc">Secure Electron contextBridge exposing audio API to renderer — main↔renderer communication via ipcMain/ipcRenderer</p>
+        </div>
+        <button class="layer-toggle" aria-label="Toggle layer details">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+      </div>
+      <div class="layer-content">
+        <div class="component-grid">
+          <div class="component primary">
+            <div class="component-header">
+              <div class="component-icon primary">🔌</div>
+              <div class="component-info">
+                <h3>Preload Script</h3>
+                <div class="file-path">app/preload.js → preload.bundle.cjs</div>
+              </div>
+            </div>
+            <div class="component-details">
+              <div class="detail-row">
+                <span class="detail-label">API Surface</span>
+                <span class="detail-value">window.kaleidosync.{audio, sketches, app}</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Security</span>
+                <span class="detail-value">contextIsolation: true, sandbox: false</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Build</span>
+                <span class="detail-value">esbuild → CommonJS bundle for Electron</span>
+              </div>
+            </div>
+          </div>
+          
+          <div class="component">
+            <div class="component-header">
+              <div class="component-icon secondary">📤</div>
+              <div class="component-info">
+                <h3>Main → Renderer (Events)</h3>
+                <div class="file-path">main.js lines 122-126</div>
+              </div>
+            </div>
+            <div class="component-details">
+              <div class="detail-row">
+                <span class="detail-label">audio:analytics-update</span>
+                <span class="detail-value">60Hz, analytics object {volume, stream, bass, treble, bpm, beat, beatProgress, source}</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">audio:error</span>
+                <span class="detail-value">Capture process errors, surfaced to UI</span>
+              </div>
+            </div>
+          </div>
+          
+          <div class="component">
+            <div class="component-header">
+              <div class="component-icon secondary">📥</div>
+              <div class="component-info">
+                <h3>Renderer → Main (Invoke)</h3>
+                <div class="file-path">main.js ipcMain.handle()</div>
+              </div>
+            </div>
+            <div class="component-details">
+              <div class="detail-row">
+                <span class="detail-label">audio:enumerate-devices</span>
+                <span class="detail-value">→ AudioCapture.enumerateSources()</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">audio:refresh-devices</span>
+                <span class="detail-value">Retry enumeration with backoff (Linux)</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">audio:start-capture</span>
+                <span class="detail-value">deviceId → spawn native binary</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">audio:stop-capture</span>
+                <span class="detail-value">Stop process, reset state</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">audio:get-analytics</span>
+                <span class="detail-value">Current analytics snapshot</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">audio:get-backend</span>
+                <span class="detail-value">Backend status & capabilities</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">audio:get-metadata</span>
+                <span class="detail-value">Now-playing (MPRIS/SMTC/AppleScript)</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">audio:mpris-command</span>
+                <span class="detail-value">PlayPause/Next/Previous</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">sketches:get-catalog</span>
+                <span class="detail-value">Load assets/sketches.json</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">app:get-version / app:quit</span>
+                <span class="detail-value">App lifecycle</span>
+              </div>
+            </div>
+          </div>
+          
+          <div class="component">
+            <div class="component-header">
+              <div class="component-icon secondary">🎯</div>
+              <div class="component-info">
+                <h3>Renderer Subscriptions</h3>
+                <div class="file-path">renderer.js lines 97-102, 295-297</div>
+              </div>
+            </div>
+            <div class="component-details">
+              <div class="detail-row">
+                <span class="detail-label">onAnalyticsUpdate(cb)</span>
+                <span class="detail-value">ipcRenderer.on('audio:analytics-update') → cleanup fn</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">onError(cb)</span>
+                <span class="detail-value">ipcRenderer.on('audio:error') → cleanup fn</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">MPRIS Polling</span>
+                <span class="detail-value">1s interval invoke audio:get-metadata (renderer-driven)</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        
+        <div class="data-flow">
+          <div class="data-flow-title">🔄 Data Flow: IPC Bridge</div>
+          <div class="flow-diagram">
+            <span class="flow-step nodejs">Main: emit('analytics')</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step ipc">webContents.send()</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step ipc">contextBridge → window.kaleidosync</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step renderer">Renderer: onAnalyticsUpdate(cb)</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step renderer">updateAudioUI(data)</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Layer 5: Renderer Process -->
+    <section class="layer" data-layer="5">
+      <div class="layer-header" onclick="toggleLayer(this)">
+        <div class="layer-number renderer">5</div>
+        <div class="layer-title">
+          <h2>Renderer Process (Frontend)</h2>
+          <p class="layer-desc">UI state, Three.js renderer, sketch engine, audio UI meters, MPRIS metadata polling — runs in browser context</p>
+        </div>
+        <button class="layer-toggle" aria-label="Toggle layer details">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+      </div>
+      <div class="layer-content">
+        <div class="component-grid">
+          <div class="component primary">
+            <div class="component-header">
+              <div class="component-icon primary">🎨</div>
+              <div class="component-info">
+                <h3>Main Renderer Entry</h3>
+                <div class="file-path">app/renderer.js</div>
+              </div>
+            </div>
+            <div class="component-details">
+              <div class="detail-row">
+                <span class="detail-label">Initialization</span>
+                <span class="detail-value">SketchEngine → Renderer → loadAudioSources()</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Auto-Detect</span>
+                <span class="detail-value">Prefers Spotify → any app → system monitor</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Retry Logic</span>
+                <span class="detail-value">Backoff retry for late-appearing sources (Spotify)</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">UI Meters</span>
+                <span class="detail-value">Volume, Bass, Treble (percentage bars)</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">MPRIS Polling</span>
+                <span class="detail-value">1s interval, 12 retries before warning</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Playback Controls</span>
+                <span class="detail-value">Play/Pause, Next, Previous (Ctrl+Space/Arrows)</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Hidden Mode</span>
+                <span class="detail-value">UI toggle, auto-show on hover, pin on hover</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Keyboard Shortcuts</span>
+                <span class="detail-value">Arrows (sketch/variant), R/M/F/U, Ctrl+Space/Arrows (transport)</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Animation Loop</span>
+                <span class="detail-value">requestAnimationFrame → renderer.render(now)</span>
+              </div>
+            </div>
+          </div>
+          
+          <div class="component">
+            <div class="component-header">
+              <div class="component-icon secondary">🌐</div>
+              <div class="component-info">
+                <h3>Three.js WebGL Renderer</h3>
+                <div class="file-path">app/src/renderer/renderer.js</div>
+              </div>
+            </div>
+            <div class="component-details">
+              <div class="detail-row">
+                <span class="detail-label">Core</span>
+                <span class="detail-value">OrthographicCamera + fullscreen quad + ShaderMaterial</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Shader Formats</span>
+                <span class="detail-value">mainImage(fragColor, fragCoord) + void main()</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Uniform System</span>
+                <span class="detail-value">Internal + Shadertoy aliases (iResolution, iTime, iStream...)</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Rebuild Strategy</span>
+                <span class="detail-value">Deferred atomic rebuild (cachedVertexShader/cachedFragmentShader)</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Tween Uniforms</span>
+                <span class="detail-value">onTweenUniforms callback → applyUniformValues() no rebuild</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Resolution</span>
+                <span class="detail-value">CSS pixels × DPR, proper setSize/setPixelRatio order</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">setExternalUniforms</span>
+                <span class="detail-value">Audio data: stream, volume, bass, treble, bpm, beat, iSpeed</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">GLSL Version</span>
+                <span class="detail-value">THREE.GLSL1 (ES 100 compatible)</span>
+              </div>
+            </div>
+          </div>
+          
+          <div class="component">
+            <div class="component-header">
+              <div class="component-icon secondary">🎭</div>
+              <div class="component-info">
+                <h3>Sketch Engine</h3>
+                <div class="file-path">app/src/sketch-engine/sketch-engine.js</div>
+              </div>
+            </div>
+            <div class="component-details">
+              <div class="detail-row">
+                <span class="detail-label">Catalog Source</span>
+                <span class="detail-value">assets/sketches.json via IPC</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Variant System</span>
+                <span class="detail-value">Each sketch: multiple variants (uniform presets)</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Tweening</span>
+                <span class="detail-value">Boolean uniforms get Tween/TweenProgress helpers</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Interpolation</span>
+                <span class="detail-value">buildVariantInterpolator (variant-utils.js)</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Magic Tween</span>
+                <span class="detail-value">generateVariant(source, temp) → random variant</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Shuffle/Interval</span>
+                <span class="detail-value">Auto-advance variants/sketches on timer</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Secure Random</span>
+                <span class="detail-value">crypto.getRandomValues (Web Crypto API)</span>
+              </div>
+            </div>
+          </div>
+          
+          <div class="component">
+            <div class="component-header">
+              <div class="component-icon secondary">🔀</div>
+              <div class="component-info">
+                <h3>Variant Utils / Interpolation</h3>
+                <div class="file-path">app/src/sketch-engine/variant-utils.js</div>
+              </div>
+            </div>
+            <div class="component-details">
+              <div class="detail-row">
+                <span class="detail-label">generateVariant</span>
+                <span class="detail-value">Random variant from base + temperature</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">buildVariantInterpolator</span>
+                <span class="detail-value">Creates lerp function for uniform transitions</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Type Support</span>
+                <span class="detail-value">float, vec2, vec3, vec4, bool, int</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Bool Tween</span>
+                <span class="detail-value">TweenProgress 0→1, step at 0.5 threshold</span>
+              </div>
+            </div>
+          </div>
+          
+          <div class="component">
+            <div class="component-header">
+              <div class="component-icon secondary">🧮</div>
+              <div class="component-info">
+                <h3>GLSL Utilities</h3>
+                <div class="file-path">app/src/glsl-utils.js (KaleidoGLSL)</div>
+              </div>
+            </div>
+            <div class="component-details">
+              <div class="detail-row">
+                <span class="detail-label">Injected Into</span>
+                <span class="detail-value">Every fragment shader via fragmentDefs + glslUtils</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">k_rainbow</span>
+                <span class="detail-value">HSV→RGB rainbow gradient</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">k_noise / k_fbm</span>
+                <span class="detail-value">Perlin noise + fractal Brownian motion</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">k_rotate / k_sdf</span>
+                <span class="detail-value">Rotation matrix, signed distance fields</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">k_polar / k_cartesian</span>
+                <span class="detail-value">Coordinate space transforms</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">k_mix / k_smoothstep</span>
+                <span class="detail-value">Enhanced interpolation helpers</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        
+        <div class="data-flow">
+          <div class="data-flow-title">🔄 Data Flow: Renderer Pipeline</div>
+          <div class="flow-diagram">
+            <span class="flow-step ipc">onAnalyticsUpdate(data)</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step renderer">updateAudioUI(data)</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step ui">Meter UI: width = volume×100%</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step renderer">renderer.setExternalUniforms({stream,volume,bass,treble,bpm,beat,iSpeed})</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step renderer">updateUniforms() → material.uniforms[key].value = data</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step visual">GLSL: uniform float volume, bass, treble, bpm...</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Layer 6: Visual Output -->
+    <section class="layer" data-layer="6">
+      <div class="layer-header" onclick="toggleLayer(this)">
+        <div class="layer-number visual">6</div>
+        <div class="layer-title">
+          <h2>Visual Output (Three.js + GLSL)</h2>
+          <p class="layer-desc">Fullscreen canvas, ShaderMaterial uniforms driven by audio analytics, sketch catalog from JSON</p>
+        </div>
+        <button class="layer-toggle" aria-label="Toggle layer details">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+      </div>
+      <div class="layer-content">
+        <div class="component-grid">
+          <div class="component primary">
+            <div class="component-header">
+              <div class="component-icon primary">🖼️</div>
+              <div class="component-info">
+                <h3>Fullscreen Canvas</h3>
+                <div class="file-path">renderer.js → canvas (appended to #app)</div>
+              </div>
+            </div>
+            <div class="component-details">
+              <div class="detail-row">
+                <span class="detail-label">Geometry</span>
+                <span class="detail-value">Fullscreen quad: positions [-1,1] × uv [0,1]</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Camera</span>
+                <span class="detail-value">OrthographicCamera(-1, 1, 1, -1, 0, 1)</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Renderer</span>
+                <span class="detail-value">WebGLRenderer: antialias=false, alpha=false, high-performance</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">DPR Handling</span>
+                <span class="detail-value">setPixelRatio(devicePixelRatio), setSize(cssWidth, cssHeight)</span>
+              </end>
+              <div class="detail-row">
+                <span class="detail-label">Resolution Uniform</span>
+                <span class="detail-value">iResolution = vec3(width*dpr, height*dpr, aspect)</span>
+              </div>
+            </div>
+          </div>
+          
+          <div class="component">
+            <div class="component-header">
+              <div class="component-icon secondary">🎨</div>
+              <div class="component-info">
+                <h3>Shader Uniforms (Audio-Driven)</h3>
+                <div class="file-path">renderer.js initInternalUniforms() + setExternalUniforms()</div>
+              </div>
+            </div>
+            <div class="component-details">
+              <div class="detail-row">
+                <span class="detail-label">Internal (Legacy)</span>
+                <span class="detail-value">resolution(vec2), time, stream, volume, bass, treble, bpm, beat</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Shadertoy Aliases</span>
+                <span class="detail-value">iResolution(vec3), iTime, iStream, iVolume, iBass, iTreble, iBpm, iBeat, iSpeed</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">iSpeed</span>
+                <span class="detail-value">bpm / 60 (beats per second → visual speed)</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Volume</span>
+                <span class="detail-value">RMS-based, 0-1, silence-thresholded</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Stream</span>
+                <span class="detail-value">Adaptive envelope, decays during silence</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Bass/Treble</span>
+                <span class="detail-value">Peak-normalized per-band, 0-1, smoothed</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">BPM/Beat</span>
+                <span class="detail-value">Beat = 1 on detected beat, BPM = estimated tempo</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">BeatProgress</span>
+                <span class="detail-value">Seconds since last beat (for phase-based effects)</span>
+              </div>
+            </div>
+          </div>
+          
+          <div class="component">
+            <div class="component-header">
+              <div class="component-icon secondary">📦</div>
+              <div class="component-info">
+                <h3>Sketch Catalog</h3>
+                <div class="file-path">assets/sketches.json</div>
+              </div>
+            </div>
+            <div class="component-details">
+              <div class="detail-row">
+                <span class="detail-label">Structure</span>
+                <span class="detail-value">{ count, sketches: [{ id, name, shader, variants: [...] }] }</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Variant Format</span>
+                <span class="detail-value">Uniform preset objects (float/vec2/vec3/bool)</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Shader Format</span>
+                <span class="detail-value">GLSL mainImage or void main()</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Loaded Via</span>
+                <span class="detail-value">IPC: sketches:get-catalog → SketchEngine.loadCatalog()</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Selection</span>
+                <span class="detail-value">Dropdown UI + keyboard (arrows, R random, M magic)</span>
+              </div>
+            </div>
+          </div>
+          
+          <div class="component">
+            <div class="component-header">
+              <div class="component-icon secondary">⚡</div>
+              <div class="component-info">
+                <h3>Render Loop</h3>
+                <div class="file-path">renderer.js render(now) @ requestAnimationFrame</div>
+              </div>
+            </div>
+            <div class="component-details">
+              <div class="detail-row">
+                <span class="detail-label">1. applyCachedShader()</span>
+                <span class="detail-value">Atomic material rebuild if needed</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">2. updateUniforms(now)</span>
+                <span class="detail-value">time, iTime, iResolution, tween uniforms</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">3. onTweenUniforms()</span>
+                <span class="detail-value">SketchEngine interpolated variant uniforms</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">4. renderer.render(scene, camera)</span>
+                <span class="detail-value">Draw fullscreen quad with ShaderMaterial</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">FPS Target</span>
+                <span class="detail-value">Monitor refresh rate (typically 60-144Hz)</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        
+        <div class="data-flow">
+          <div class="data-flow-title">🔄 Complete Data Flow Summary</div>
+          <div class="flow-diagram" style="font-size: 0.75rem;">
+            <span class="flow-step hardware">🎵 Audio Hardware</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step native">🔧 OS API (PipeWire/WASAPI/SCK)</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step native">⚙️ Native Binary (stdout)</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step nodejs">📦 Node.js Buffer (Float32Array)</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step nodejs">⚡ AudioCapture.processAudioFrame()</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step nodejs">📊 Analytics {vol, stream, bass, treble, bpm, beat}</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step ipc">🔌 IPC: webContents.send() @ 60Hz</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step renderer">🎨 Renderer.onAnalyticsUpdate()</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step renderer">📈 Meter UI + setExternalUniforms()</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step visual">🖥️ GLSL Uniforms (iVolume, iBass, iBpm...)</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step visual">🎬 Shader mainImage() → Canvas</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Legend -->
+  <div class="legend">
+    <div class="legend-item"><div class="legend-color" style="background: var(--accent-dim); border-color: var(--accent);"></div><span>Primary / Core Component</span></div>
+    <div class="legend-item"><div class="legend-color" style="background: var(--orange-dim); border-color: var(--orange);"></div><span>Native Binary (C/Swift)</span></div>
+    <div class="legend-item"><div class="legend-color" style="background: var(--purple-dim); border-color: var(--purple);"></div><span>Metadata / Transport</span></div>
+    <div class="legend-item"><div class="legend-color" style="background: var(--blue-dim); border-color: var(--blue);"></div><span>Audio Capture / DSP</span></div>
+    <div class="legend-item"><div class="legend-color" style="background: var(--yellow-dim); border-color: var(--yellow);"></div><span>UI / Frontend</span></div>
+    <div class="legend-item"><div class="legend-color" style="background: var(--green-dim); border-color: var(--green);"></div><span>Visual Output / GLSL</span></div>
+    <div class="legend-item"><div class="legend-color" style="background: var(--border);"></div><span>Supporting / Utility</span></div>
+  </div>
+</div>
+
+<script>
+  function toggleLayer(header) {
+    const layer = header.closest('.layer');
+    layer.classList.toggle('open');
+  }
+  
+  function showPlatform(tab) {
+    const tabs = tab.parentElement.querySelectorAll('.platform-tab');
+    const panels = tab.closest('.layer-content').querySelectorAll('.platform-panel');
+    
+    tabs.forEach(t => t.classList.remove('active'));
+    panels.forEach(p => p.classList.remove('active'));
+    
+    tab.classList.add('active');
+    const platform = tab.dataset.platform;
+    document.querySelector(`.platform-panel[data-platform="${platform}"]`).classList.add('active');
+  }
+  
+  // Open first layer by default
+  document.querySelector('.layer').classList.add('open');
+  
+  // Keyboard navigation
+  document.addEventListener('keydown', (e) => {
+    if (e.key >= '1' && e.key <= '6') {
+      const layers = document.querySelectorAll('.layer');
+      const idx = parseInt(e.key) - 1;
+      if (layers[idx]) {
+        layers[idx].classList.add('open');
+        layers[idx].scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }
+  });
+</script>
+</body>
+</html>
