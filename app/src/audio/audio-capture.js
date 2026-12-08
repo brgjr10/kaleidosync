@@ -93,6 +93,10 @@ class AudioCapture extends EventEmitter {
     this.bassPeak = 0;
     this.treblePeak = 0;
 
+    // Ring buffer for incoming PCM data - avoids Buffer.concat GC pressure
+    this._pcmBuffer = Buffer.alloc(4096 * 4); // 4 chunks max
+    this._pcmBufferLen = 0;
+
     // BPM / beat detection
     this.bpm = 0;
     this.lastBeatTime = 0;
@@ -286,13 +290,24 @@ class AudioCapture extends EventEmitter {
     proc.__kaleidoAttached = true;
 
     proc.stdout.on('data', (data) => {
-      if (!this._buffer) this._buffer = Buffer.alloc(0);
-      this._buffer = Buffer.concat([this._buffer, data]);
+      // Ring buffer: copy incoming data, process full chunks in place
+      const free = this._pcmBuffer.length - this._pcmBufferLen;
+      if (data.length > free) {
+        // Expand buffer if needed (rare)
+        const newBuf = Buffer.alloc(this._pcmBuffer.length + data.length + 4096);
+        this._pcmBuffer.copy(newBuf, 0, 0, this._pcmBufferLen);
+        this._pcmBuffer = newBuf;
+      }
+      data.copy(this._pcmBuffer, this._pcmBufferLen);
+      this._pcmBufferLen += data.length;
+
       const chunkSize = 4096;
-      while (this._buffer.length >= chunkSize) {
-        const frame = this._buffer.subarray(0, chunkSize);
-        this._buffer = this._buffer.subarray(chunkSize);
+      while (this._pcmBufferLen >= chunkSize) {
+        const frame = this._pcmBuffer.subarray(0, chunkSize);
         this.processAudioFrame(frame);
+        // Shift remaining data to start (memmove)
+        this._pcmBuffer.copy(this._pcmBuffer, 0, chunkSize, this._pcmBufferLen);
+        this._pcmBufferLen -= chunkSize;
       }
     });
 
@@ -347,7 +362,7 @@ class AudioCapture extends EventEmitter {
       stopProcess(this.process);
       this.process = null;
     }
-    this._buffer = Buffer.alloc(0);
+    this._pcmBufferLen = 0;
     this.isCapturing = false;
     this.stopAnalyticsEmission();
     this.backend.stopPolling();
