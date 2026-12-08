@@ -594,7 +594,9 @@ function updateAudioUI(data) {
       treble: data.treble || 0,
       bpm: data.bpm || 0,
       beat: data.beat || 0,
-      iSpeed: data.bpm ? data.bpm / 60 : 0  // beats per second -> visual speed
+      beatProgress: data.beatProgress || 0,
+      tempo: data.tempo || 0,
+      iSpeed: data.tempo ? data.tempo / 60 : 0  // beats per second from smoothed tempo
     });
   }
 }

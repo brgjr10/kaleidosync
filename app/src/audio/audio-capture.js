@@ -76,8 +76,6 @@ class AudioCapture extends EventEmitter {
     this.silenceFrameCount = 0;
     this.SUSTAINED_SILENCE_FRAMES = 30; // ~500ms at 60fps
 
-    // Stream decay factor - applied each frame when silent to bring stream back to 0
-    this.STREAM_DECAY = 0.95;
     // Volume decay factor for silent frames
     this.VOLUME_DECAY = 0.9;
     // Bass/treble decay factor for silent frames
@@ -90,18 +88,10 @@ class AudioCapture extends EventEmitter {
 
     // Persistent per-frame bass/treble filter state (no growing buffer)
     this.bassLpState = 0;
-    this.bassLpAlpha = 0;
     this.trebleHpState = 0;
     this.trebleHpInput1 = 0;
-    this.trebleHpAlpha = 0;
-    this.trebleHp2State = 0;
-    this.trebleHp2Input1 = 0;
     this.bassPeak = 0;
     this.treblePeak = 0;
-
-    // Frequency analysis buffer - accumulate frames for adequate sample size
-    this.freqBuffer = [];
-    this.FREQ_MIN_FRAMES = 128;
 
     // BPM / beat detection
     this.bpm = 0;
@@ -644,8 +634,8 @@ class AudioCapture extends EventEmitter {
     }
     const tempo = this.tempo || 120;
 
-    // Gate: stop stream drift when audio is silent/paused
-    const gate = this.state.volume > 0.02 ? 1 : 0;
+    // Gate: stop stream drift when audio is silent/paused (use MIN_SIGNAL_VOLUME threshold)
+    const gate = this.state.volume > MIN_SIGNAL_VOLUME ? 1 : 0;
 
     // Base speed from tempo (speedAt120 at 120 BPM, scales linearly)
     const baseSpeed = this.config.speedAt120 * (tempo / 120);
