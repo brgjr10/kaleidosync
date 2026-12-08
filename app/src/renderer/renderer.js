@@ -51,6 +51,21 @@ export class Renderer {
     this.dpr = 1;
     this.aspectRatio = 1;
     this.time = 0;
+    this.lastFrameTime = 0;
+    // Raw audio targets (pushed ~60Hz from the IPC analytics stream, not
+    // aligned to the render loop) and the per-frame smoothed values that
+    // actually reach the shader. Time constants are in seconds.
+    this.audioTargets = {};
+    this.audioSmoothed = {};
+    this.audioSmoothing = {
+      volume: { attack: 0.05, release: 0.25 },
+      bass:   { attack: 0.04, release: 0.20 },
+      treble: { attack: 0.05, release: 0.18 },
+      stream: { attack: 0.15, release: 0.15 },
+      // BPM estimates wander by tens of BPM between updates; ease them slowly
+      bpm:    { attack: 0.6, release: 0.6 },
+      iSpeed: { attack: 0.6, release: 0.6 }
+    };
     this.startTime = performance.now();
     this.lastResizeTime = 0;
     
@@ -402,7 +417,11 @@ export class Renderer {
     }
     
     const time = now / 1000;
+    // Frame-rate independent delta (clamped so tab stalls don't cause a snap)
+    const dt = this.lastFrameTime ? Math.min(0.1, Math.max(0.001, time - this.lastFrameTime)) : 1 / 60;
+    this.lastFrameTime = time;
     this.time = time;
+    this.smoothAudioUniforms(dt);
     const w = this.width * this.dpr;
     const h = this.height * this.dpr;
     
@@ -431,9 +450,30 @@ export class Renderer {
   
   setExternalUniforms(uniforms) {
     for (const [key, value] of Object.entries(uniforms)) {
-      if (this.uniforms[key] !== undefined) {
+      if (this.uniforms[key] === undefined) continue;
+      if (this.audioSmoothing[key]) {
+        // Smoothed per-frame in smoothAudioUniforms(); just record the target.
+        this.audioTargets[key] = value;
+      } else {
         this.uniforms[key].value = value;
       }
+    }
+  }
+
+  // Ease audio-driven uniforms toward their latest targets every render frame
+  // using an attack/release exponential filter (fast rise so beats still hit,
+  // slower fall so motion doesn't flicker). dt-based, so it behaves the same at
+  // 30, 60 or 144 fps and doesn't depend on when IPC updates happen to land.
+  smoothAudioUniforms(dt) {
+    for (const [key, cfg] of Object.entries(this.audioSmoothing)) {
+      const target = this.audioTargets[key];
+      if (target === undefined || !this.uniforms[key]) continue;
+      let cur = this.audioSmoothed[key];
+      if (cur === undefined || !isFinite(cur)) cur = target;
+      const tau = target > cur ? cfg.attack : cfg.release;
+      cur += (target - cur) * (1 - Math.exp(-dt / tau));
+      this.audioSmoothed[key] = cur;
+      this.uniforms[key].value = cur;
     }
   }
   
