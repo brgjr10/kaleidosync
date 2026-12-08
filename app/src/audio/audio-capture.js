@@ -452,11 +452,11 @@ class AudioCapture extends EventEmitter {
 
     if (shouldGate) {
       this.state.volume = 0;
-      this.state.stream = 0;
       this.state.level = 0;
       this.state.tapped = true;
       this.state.bass = 0;
       this.state.treble = 0;
+      // Don't reset stream - keep position so visual resumes smoothly
       return;
     }
 
@@ -497,10 +497,9 @@ class AudioCapture extends EventEmitter {
       this.hasSeenSignal = true;
     }
 
-    // If sustained silence detected, force all state to zero
+    // If sustained silence detected, force volume/bands to zero (keep stream position)
     if (this.silenceFrameCount >= this.SUSTAINED_SILENCE_FRAMES) {
       this.state.volume = 0;
-      this.state.stream = 0;
       this.state.level = 0;
       this.state.bass = 0;
       this.state.treble = 0;
