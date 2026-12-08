@@ -59,11 +59,13 @@ const debugSource = document.getElementById('debug-device');
 const debugRes = document.getElementById('debug-res');
 const debugDPR = document.getElementById('debug-dpr');
 const debugBPM = document.getElementById('debug-bpm');
+const debugTempo = document.getElementById('debug-tempo');
 const toastContainer = document.getElementById('toast-container');
 
 let uiVisible = true;
 let audioCapturing = false;
 let currentBPM = 0;
+let currentTempo = 0;
 let hiddenPanelTimer = null;
 let hiddenPanelPinned = false;
 let analyticsCleanup = null;
@@ -561,6 +563,8 @@ async function stopAudioCapture() {
     meterBassText.textContent = '0%';
     meterTreble.style.width = '0%';
     meterTrebleText.textContent = '0%';
+    currentBPM = 0;
+    currentTempo = 0;
   } catch (err) {
     console.error('[Kaleidosync] Failed to stop audio capture:', err);
   }
@@ -572,6 +576,7 @@ function updateAudioUI(data) {
   const treble = Math.round((data.treble || 0) * 100);
   const bpm = Math.round(data.bpm || 0);
   currentBPM = bpm;
+  currentTempo = Math.round(data.tempo || 0);
 
   meterVolume.style.width = `${Math.min(100, volume)}%`;
   meterVolumeText.textContent = `${volume}%`;
@@ -619,6 +624,7 @@ function animate(now = performance.now()) {
     debugRes.textContent = `${canvas.width}x${canvas.height}`;
     debugDPR.textContent = window.devicePixelRatio.toFixed(2);
     debugBPM.textContent = currentBPM;
+    debugTempo.textContent = currentTempo;
   }
 
   // Render

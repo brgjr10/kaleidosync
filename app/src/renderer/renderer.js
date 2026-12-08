@@ -51,36 +51,6 @@ export class Renderer {
     this.dpr = 1;
     this.aspectRatio = 1;
     this.time = 0;
-    this.lastFrameTime = 0;
-    // Raw audio targets (pushed ~60Hz from the IPC analytics stream, not
-    // aligned to the render loop) and the per-frame smoothed values that
-    // actually reach the shader. Time constants are in seconds.
-    this.audioTargets = {};
-    this.audioSmoothed = {};
-    // `stream` is turned into an always-advancing phase (see updateStreamPhase):
-    // steady forward drift scaled by loudness, plus a short backward recoil on
-    // each bass hit. Tweak these to taste.
-    this.streamMotion = {
-      baseSpeed: 0.25,      // phase units/sec when quiet
-      loudSpeed: 1.5,       // extra units/sec at full loudness
-      kick: 1.2,            // backward velocity impulse on a bass hit (x onset strength)
-      kickDecay: 0.12,      // seconds for the recoil to die out
-      onsetThreshold: 0.12, // bass must exceed its slow average by this much
-      cooldown: 0.15        // min seconds between kicks
-    };
-    this.streamPhase = 0;
-    this.streamKickVel = 0;
-    this.bassAvg = 0;
-    this.kickCooldown = 0;
-    this.audioSmoothing = {
-      volume: { attack: 0.05, release: 0.25 },
-      bass:   { attack: 0.04, release: 0.20 },
-      treble: { attack: 0.05, release: 0.18 },
-      stream: { attack: 0.15, release: 0.15 },
-      // BPM estimates wander by tens of BPM between updates; ease them slowly
-      bpm:    { attack: 0.6, release: 0.6 },
-      iSpeed: { attack: 0.6, release: 0.6 }
-    };
     this.startTime = performance.now();
     this.lastResizeTime = 0;
     
@@ -432,11 +402,7 @@ export class Renderer {
     }
     
     const time = now / 1000;
-    // Frame-rate independent delta (clamped so tab stalls don't cause a snap)
-    const dt = this.lastFrameTime ? Math.min(0.1, Math.max(0.001, time - this.lastFrameTime)) : 1 / 60;
-    this.lastFrameTime = time;
     this.time = time;
-    this.smoothAudioUniforms(dt);
     const w = this.width * this.dpr;
     const h = this.height * this.dpr;
     
@@ -465,56 +431,10 @@ export class Renderer {
   
   setExternalUniforms(uniforms) {
     for (const [key, value] of Object.entries(uniforms)) {
-      if (this.uniforms[key] === undefined) continue;
-      if (this.audioSmoothing[key]) {
-        // Smoothed per-frame in smoothAudioUniforms(); just record the target.
-        this.audioTargets[key] = value;
-      } else {
+      if (this.uniforms[key] !== undefined) {
         this.uniforms[key].value = value;
       }
     }
-  }
-
-  // Ease audio-driven uniforms toward their latest targets every render frame
-  // using an attack/release exponential filter (fast rise so beats still hit,
-  // slower fall so motion doesn't flicker). dt-based, so it behaves the same at
-  // 30, 60 or 144 fps and doesn't depend on when IPC updates happen to land.
-  smoothAudioUniforms(dt) {
-    for (const [key, cfg] of Object.entries(this.audioSmoothing)) {
-      const target = this.audioTargets[key];
-      if (target === undefined || !this.uniforms[key]) continue;
-      let cur = this.audioSmoothed[key];
-      if (cur === undefined || !isFinite(cur)) cur = target;
-      const tau = target > cur ? cfg.attack : cfg.release;
-      cur += (target - cur) * (1 - Math.exp(-dt / tau));
-      this.audioSmoothed[key] = cur;
-      this.uniforms[key].value = cur;
-    }
-    this.updateStreamPhase(dt);
-  }
-
-  // Replace the loudness-following `stream` level with a phase that always
-  // moves forward at a speed set by (smoothed) loudness, with a brief backward
-  // bump when a bass hit is detected, so motion is fluid with punch on beats.
-  updateStreamPhase(dt) {
-    if (!this.uniforms.stream) return;
-    const m = this.streamMotion;
-    const level = Math.max(0, Math.min(1, (this.audioSmoothed.stream || 0) / 10));
-    const bass = this.audioTargets.bass || 0;
-
-    // Bass onset = raw bass jumping above its own slow-moving average
-    this.kickCooldown = Math.max(0, this.kickCooldown - dt);
-    const onset = bass - this.bassAvg;
-    if (onset > m.onsetThreshold && this.kickCooldown === 0) {
-      this.streamKickVel = -m.kick * Math.min(1, onset / 0.5);
-      this.kickCooldown = m.cooldown;
-    }
-    this.bassAvg += (bass - this.bassAvg) * (1 - Math.exp(-dt / 0.4));
-
-    const forward = m.baseSpeed + m.loudSpeed * level;
-    this.streamPhase += (forward + this.streamKickVel) * dt;
-    this.streamKickVel *= Math.exp(-dt / m.kickDecay);
-    this.uniforms.stream.value = this.streamPhase;
   }
   
   // Merge uniform VALUES (in {key: {value}} form) into the renderer's uniform
