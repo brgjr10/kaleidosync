@@ -9,6 +9,41 @@ import { secureRandom } from '../utils/secure-random.js';
 // Keys the engine itself generates. A boolean uniform whose name ends in one of
 // these suffixes is already a tween helper, not a shader uniform to augment.
 const TWEEN_KEY_PATTERN = /(Tween|TweenProgress)$/;
+// Known boolean uniform names that shaders commonly reference.
+// These may not exist in every variant, but their tween helpers
+// (warpTween, warpTweenProgress, etc.) are expected by shader code.
+const KNOWN_BOOL_UNIFORMS = [
+  'warp',
+  'mirror',
+  'invert',
+  'kaleidoscope',
+  'dotted',
+  'spin',
+  'pulse',
+  'bloom',
+  'rgbShift',
+  'chromaticAberration',
+  'vignette',
+  'scanlines',
+  'noise',
+  'grain',
+  'glitch',
+  'distort',
+  'twist',
+  'wave',
+  'ripple',
+  'fisheye',
+  'polar',
+  'tile',
+  'repeat',
+  'strobe',
+  'flash',
+  'beatReact',
+  'audioReact',
+  'bassReact',
+  'trebleReact',
+  'midReact',
+];
 
 export class SketchEngine {
   constructor() {
@@ -181,6 +216,23 @@ export class SketchEngine {
       if (typeof value === 'boolean' && !TWEEN_KEY_PATTERN.test(key)) {
         if (this.currentUniforms[`${key}Tween`] === undefined) {
           this.currentUniforms[`${key}Tween`] = value;
+        }
+        if (this.currentUniforms[`${key}TweenProgress`] === undefined) {
+          this.currentUniforms[`${key}TweenProgress`] = 0;
+        }
+      }
+    }
+
+    // Also add tween helpers for known boolean uniforms that shaders reference
+    // but may not exist in the current variant. Default to false so they're
+    // opt-in via variant config.
+    for (const key of KNOWN_BOOL_UNIFORMS) {
+      if (this.currentUniforms[key] === undefined) {
+        this.currentUniforms[key] = false;
+      }
+      if (typeof this.currentUniforms[key] === 'boolean' && !TWEEN_KEY_PATTERN.test(key)) {
+        if (this.currentUniforms[`${key}Tween`] === undefined) {
+          this.currentUniforms[`${key}Tween`] = this.currentUniforms[key];
         }
         if (this.currentUniforms[`${key}TweenProgress`] === undefined) {
           this.currentUniforms[`${key}TweenProgress`] = 0;
