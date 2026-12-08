@@ -33,10 +33,13 @@ try {
     app: {
       getVersion: () => import_electron.ipcRenderer.invoke("app:get-version"),
       quit: () => import_electron.ipcRenderer.invoke("app:quit")
+    },
+    settings: {
+      get: (key) => import_electron.ipcRenderer.invoke("settings:get", key),
+      set: (key, value) => import_electron.ipcRenderer.invoke("settings:set", key, value)
     }
   });
   console.log("[Preload] Successfully exposed kaleidosync API");
 } catch (err) {
   console.error("[Preload] Failed to expose API:", err);
 }
-//# sourceMappingURL=preload.bundle.cjs.map

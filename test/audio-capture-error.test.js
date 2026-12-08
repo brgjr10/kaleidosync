@@ -14,7 +14,7 @@ function makeCapture() {
     label: 'PipeWire',
     supportsMetadata: false,
     status: { available: true, detail: '', hint: 'install pipewire' },
-    enumerate: async () => [],
+    enumerate: () => [],
     // `sleep 60` stays alive long enough for the test to drive process events.
     buildCapture: () => ({ command: 'sleep', args: ['60'] }),
     startPolling: () => {},

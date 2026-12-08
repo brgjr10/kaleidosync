@@ -340,7 +340,7 @@ class AudioCapture extends EventEmitter {
     this.process = newProc;
   }
 
-  async stopCapture() {
+  stopCapture() {
     if (this.process) {
       stopProcess(this.process);
       this.process = null;

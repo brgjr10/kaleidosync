@@ -178,7 +178,7 @@ test('startCapture explains a missing source with backend detail', async () => {
     label: 'WASAPI',
     supportsMetadata: false,
     status: { available: false, detail: 'no output device', hint: 'Enable one.' },
-    enumerate: async () => [],
+    enumerate: () => [],
     buildCapture: () => null,
     startPolling: () => {},
     stopPolling: () => {}
@@ -206,7 +206,7 @@ test('getMetadata normalises every backend to MPRIS property names', async () =>
   capture.backend = {
     id: 'win32',
     supportsMetadata: true,
-    getMetadata: async () => ({
+    getMetadata: () => ({
       status: 'playing',
       title: 'Song',
       artist: 'Artist',
@@ -235,13 +235,13 @@ test('getMetadata passes raw MPRIS metadata through untouched', async () => {
   capture.backend = {
     id: 'linux',
     supportsMetadata: true,
-    getMetadata: async () => ({
+    getMetadata: () => ({
       'xesam:title': 'Track',
       'xesam:artist': ['A', 'B'],
       'xesam:album': 'Record',
       'mpris:trackid': '/org/mpris/MediaPlayer2/spotify/track/1'
     }),
-    sendCommand: async () => true
+    sendCommand: () => true
   };
   capture.selectedSourceObject = { id: '9' };
 

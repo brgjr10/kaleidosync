@@ -63,7 +63,7 @@ function makeMockAudioCapture() {
     supportsMetadata: false,
     supportsProcessAudio: false,
     status: { available: true, detail: '', hint: '' },
-    enumerate: async () => [],
+    enumerate: () => [],
     buildCapture: () => ({ command: 'sleep', args: ['60'] }),
     startPolling: () => {},
     stopPolling: () => {}

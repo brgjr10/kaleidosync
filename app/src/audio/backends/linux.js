@@ -357,7 +357,7 @@ export class LinuxBackend {
     });
   }
 
-  async _queryMprisPlayingAt(dest) {
+  _queryMprisPlayingAt(dest) {
     return new Promise((resolve) => {
       // semgrep-ignore-next-line: intentional spawn to query MPRIS playback status
       const proc = spawn('gdbus', [

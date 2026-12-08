@@ -4,6 +4,7 @@
  */
 
 import { interpolateNumber } from 'd3-interpolate';
+import { secureRandom } from '../utils/secure-random.js';
 
 const INTEGER_KEYS = ['sides'];
 const LOW_KEYS = ['contrast', 'ballSize', 'orbSize', 'multiplier', 'brightness', 'colorSpread', 'glow'];
@@ -37,16 +38,6 @@ function getStep(key, _n) {
 
 function toPrecision(val, precision = 5) {
   return Number(val.toFixed(precision));
-}
-
-/**
- * Cryptographically secure random number in [0, 1)
- * Uses Web Crypto API for visual variant generation (not security-critical but avoids CodeQL warnings)
- */
-function secureRandom() {
-  const array = new Uint32Array(1);
-  crypto.getRandomValues(array);
-  return array[0] / 0x100000000;
 }
 
 function randomNumber(min, max) {

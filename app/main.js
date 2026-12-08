@@ -3,11 +3,18 @@ import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import * as fs from 'fs';
 import { AudioCapture } from './src/audio/audio-capture.js';
+import { 
+  getLastSketchIndex, setLastSketchIndex,
+  getLastVariantIndex, setLastVariantIndex,
+  getLastAudioDeviceId, setLastAudioDeviceId,
+  getWindowBounds, setWindowBounds
+} from './src/settings.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 let mainWindow = null;
 let audioCapture = null;
+let boundsSaveTimer = null;
 
 // Logging must never take the app down. When stdout is a pipe whose reader has
 // gone away (a packaged app launched from a desktop entry, a background service)
@@ -20,7 +27,16 @@ for (const stream of [process.stdout, process.stderr]) {
 function createWindow() {
   const { width, height } = screen.getPrimaryDisplay().workAreaSize;
   
-  console.log('[Main] Creating window...', { width, height });
+  // Load saved window bounds
+  const savedBounds = getWindowBounds();
+  const hasSavedBounds = savedBounds && savedBounds.width && savedBounds.height;
+  
+  const windowWidth = hasSavedBounds ? savedBounds.width : Math.min(1600, width);
+  const windowHeight = hasSavedBounds ? savedBounds.height : Math.min(900, height);
+  const windowX = hasSavedBounds ? savedBounds.x : undefined;
+  const windowY = hasSavedBounds ? savedBounds.y : undefined;
+  
+  console.log('[Main] Creating window...', { width: windowWidth, height: windowHeight });
   
   let preloadPath;
   if (app.isPackaged) {
@@ -54,8 +70,10 @@ function createWindow() {
   console.log('[Main] Final preload path:', preloadPath);
   
   mainWindow = new BrowserWindow({
-    width: Math.min(1600, width),
-    height: Math.min(900, height),
+    width: windowWidth,
+    height: windowHeight,
+    x: windowX,
+    y: windowY,
     minWidth: 800,
     minHeight: 600,
     title: 'Kaleidosync',
@@ -66,6 +84,23 @@ function createWindow() {
       sandbox: false
     },
     icon: join(__dirname, 'assets/icon.png')
+  });
+
+  // Save window bounds on resize/move (debounced)
+  const saveBounds = () => {
+    if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isFullScreen() || mainWindow.isMaximized()) return;
+    const bounds = mainWindow.getBounds();
+    setWindowBounds(bounds);
+  };
+  
+  mainWindow.on('resize', () => {
+    if (boundsSaveTimer) clearTimeout(boundsSaveTimer);
+    boundsSaveTimer = setTimeout(saveBounds, 250);
+  });
+  
+  mainWindow.on('move', () => {
+    if (boundsSaveTimer) clearTimeout(boundsSaveTimer);
+    boundsSaveTimer = setTimeout(saveBounds, 250);
   });
 
   // Log renderer console messages from the start
@@ -96,6 +131,11 @@ function createWindow() {
 
   mainWindow.on('closed', () => {
     console.log('[Main] Window closed');
+    // Save final bounds on close
+    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isFullScreen() && !mainWindow.isMaximized()) {
+      const bounds = mainWindow.getBounds();
+      setWindowBounds(bounds);
+    }
     mainWindow = null;
   });
 }
@@ -129,6 +169,27 @@ async function initializeAudioCapture() {
     console.error('[Main] Audio capture initialization failed:', err.message);
   }
 }
+
+// IPC handlers for settings
+ipcMain.handle('settings:get', async (event, key) => {
+  switch (key) {
+    case 'lastSketchIndex': return getLastSketchIndex();
+    case 'lastVariantIndex': return getLastVariantIndex();
+    case 'lastAudioDeviceId': return getLastAudioDeviceId();
+    case 'windowBounds': return getWindowBounds();
+    default: return null;
+  }
+});
+
+ipcMain.handle('settings:set', async (event, key, value) => {
+  switch (key) {
+    case 'lastSketchIndex': setLastSketchIndex(value); break;
+    case 'lastVariantIndex': setLastVariantIndex(value); break;
+    case 'lastAudioDeviceId': setLastAudioDeviceId(value); break;
+    case 'windowBounds': setWindowBounds(value); break;
+  }
+  return { success: true };
+});
 
 app.whenReady().then(async () => {
   console.log('[Main] App ready, creating window...');
@@ -206,7 +267,7 @@ ipcMain.handle('audio:get-analytics', async () => {
 
 // Which audio backend is active and what it can do. The renderer uses this to
 // explain a missing source list ("WASAPI: no output device enabled") instead of
-// showing an empty dropdown.
+// leaving an empty dropdown.
 ipcMain.handle('audio:get-backend', async () => {
   await initializeAudioCapture();
   if (!audioCapture) return null;
