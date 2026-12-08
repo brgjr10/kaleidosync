@@ -551,8 +551,8 @@ class AudioCapture extends EventEmitter {
     const bassLevel = Math.min(1, bassRms / Math.max(this.bassPeak, BAND_FLOOR));
     const trebleLevel = Math.min(1, trebleRms / Math.max(this.treblePeak, BAND_FLOOR));
     // Light smoothing to reduce frame-to-frame jitter without lag.
-    this.state.bass = this.state.bass * 0.6 + bassLevel * 0.4;
-    this.state.treble = this.state.treble * 0.6 + trebleLevel * 0.4;
+    this.state.bass = this.state.bass * 0.7 + bassLevel * 0.3;
+    this.state.treble = this.state.treble * 0.7 + trebleLevel * 0.3;
 
     // BPM / beat detection: track bass energy envelope
     this.updateBpm(bassRms, volume);
@@ -603,14 +603,16 @@ class AudioCapture extends EventEmitter {
     }
     adaptive = Math.max(0, Math.min(1, adaptive));
 
-    const instant = Math.pow(Math.min(1, (volume * 10) / 1.2), 0.9);
+    const instant = Math.pow(Math.min(1, (volume * 8) / 1.2), 0.9);
 
     const raw = 0.45 * adaptive + 0.55 * instant;
     const clampedRaw = Math.max(0, Math.min(1, isFinite(raw) ? raw : 0));
 
-    this.state.volume = this.state.volume * 0.55 + clampedRaw * 0.45;
+    this.state.volume = this.state.volume * 0.7 + clampedRaw * 0.3;
 
-    this.state.stream += Math.pow(clampedRaw, 0.75) / 10;
+    this.state.stream = this.state.stream * 0.995 + Math.pow(clampedRaw, 0.75) / 15;
+    this.state.stream = Math.min(10, this.state.stream);
+    this.state.stream = Math.max(0.01, this.state.stream);
     this.state.stream = Number(this.state.stream.toFixed(3));
 
     this.state.level = volume;
@@ -713,7 +715,7 @@ class AudioCapture extends EventEmitter {
 
     // Beat threshold: current bass energy exceeds running average
     // Also require minimum absolute bass energy to avoid noise triggers
-    const threshold = Math.max(this.lastBeatEnergy * 1.4, MIN_BEAT_BASS_ENERGY);
+    const threshold = Math.max(this.lastBeatEnergy * 1.6, MIN_BEAT_BASS_ENERGY);
     const isBeat = bassEnergy > threshold && bassEnergy > MIN_BEAT_BASS_ENERGY;
 
     if (isBeat) {

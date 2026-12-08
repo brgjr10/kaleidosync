@@ -19,6 +19,41 @@ const FRAGMENT_DEFS = [
   '#define TWO_PI 2. * PI',
   'varying vec2 vUv;'
 ].join('\n');
+// Known boolean uniform names that shaders commonly reference.
+// These may not exist in every variant, but their tween helpers
+// (warpTween, warpTweenProgress, etc.) are expected by shader code.
+const KNOWN_BOOL_UNIFORMS = [
+  'warp',
+  'mirror',
+  'invert',
+  'kaleidoscope',
+  'dotted',
+  'spin',
+  'pulse',
+  'bloom',
+  'rgbShift',
+  'chromaticAberration',
+  'vignette',
+  'scanlines',
+  'noise',
+  'grain',
+  'glitch',
+  'distort',
+  'twist',
+  'wave',
+  'ripple',
+  'fisheye',
+  'polar',
+  'tile',
+  'repeat',
+  'strobe',
+  'flash',
+  'beatReact',
+  'audioReact',
+  'bassReact',
+  'trebleReact',
+  'midReact',
+];
 
 const DEFAULT_VERTEX_SHADER = `
 void main() {
@@ -231,6 +266,24 @@ function validateShader(sketch, variantIndex, glslUtils) {
         uniforms[key] = { value };
       } else if (typeof value === 'boolean') {
         uniforms[key] = { value };
+      }
+    }
+
+    // Add tween helpers for known boolean uniforms (same as SketchEngine)
+    // This ensures shader validation catches missing tween uniforms
+    for (const key of KNOWN_BOOL_UNIFORMS) {
+      if (uniforms[key] === undefined) {
+        uniforms[key] = { value: false };
+      }
+      if (typeof uniforms[key].value === 'boolean') {
+        const tweenKey = key + 'Tween';
+        const progressKey = key + 'TweenProgress';
+        if (uniforms[tweenKey] === undefined) {
+          uniforms[tweenKey] = { value: uniforms[key].value };
+        }
+        if (uniforms[progressKey] === undefined) {
+          uniforms[progressKey] = { value: 0 };
+        }
       }
     }
     
