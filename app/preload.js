@@ -33,6 +33,10 @@ try {
     app: {
       getVersion: () => ipcRenderer.invoke('app:get-version'),
       quit: () => ipcRenderer.invoke('app:quit')
+    },
+    settings: {
+      get: (key) => ipcRenderer.invoke('settings:get', key),
+      set: (key, value) => ipcRenderer.invoke('settings:set', key, value)
     }
   });
 

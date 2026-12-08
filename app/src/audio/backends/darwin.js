@@ -296,7 +296,7 @@ end tell`;
     this.playing = true;
   }
 
-  async getMetadata() {
+  getMetadata() {
     return this.metadata;
   }
 

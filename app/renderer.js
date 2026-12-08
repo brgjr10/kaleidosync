@@ -5,6 +5,7 @@
 import { Renderer } from './src/renderer/renderer.js';
 import { SketchEngine } from './src/sketch-engine/sketch-engine.js';
 import { KaleidoGLSL } from './src/glsl-utils.js';
+import { validateAllShaders, getValidationSummary } from './src/renderer/shader-validator.js';
 
 // Global state
 let renderer = null;
@@ -12,6 +13,9 @@ let sketchEngine = null;
 let fps = 0;
 let frameCount = 0;
 let fpsUpdateTime = 0;
+
+// Shader validation results
+let shaderValidationResults = null;
 
 // UI elements
 const overlay = document.getElementById('overlay');
@@ -55,13 +59,73 @@ const debugSource = document.getElementById('debug-device');
 const debugRes = document.getElementById('debug-res');
 const debugDPR = document.getElementById('debug-dpr');
 const debugBPM = document.getElementById('debug-bpm');
+const toastContainer = document.getElementById('toast-container');
 
 let uiVisible = true;
 let audioCapturing = false;
-    if (analyticsCleanup) { analyticsCleanup(); analyticsCleanup = null; }
 let currentBPM = 0;
 let hiddenPanelTimer = null;
 let hiddenPanelPinned = false;
+let analyticsCleanup = null;
+
+// Helper to get current sketch index
+function getCurrentSketchIndex() {
+  if (!sketchEngine || !sketchEngine.currentSketch) return 0;
+  const sketches = sketchEngine.getSketches();
+  return sketches.findIndex(s => s.id === sketchEngine.currentSketch.id);
+}
+
+async function saveCurrentSketchIndex() {
+  const index = getCurrentSketchIndex();
+  await window.kaleidosync.settings.set('lastSketchIndex', index);
+}
+// Toast notification system
+function showToast(message, type = 'info', duration = 4000) {
+  if (!toastContainer) return;
+  
+  const icons = {
+    error: '✕',
+    warning: '⚠',
+    info: 'ℹ',
+    success: '✓'
+  };
+  
+  const toast = document.createElement('div');
+  toast.className = `toast toast--${type}`;
+  toast.innerHTML = `
+    <span class="toast-icon">${icons[type] || icons.info}</span>
+    <span class="toast-message">${message}</span>
+    <button class="toast-close" aria-label="Dismiss">&times;</button>
+  `;
+  
+  // Add to container
+  toastContainer.appendChild(toast);
+  
+  // Auto-dismiss
+  const dismiss = () => {
+    toast.classList.add('removing');
+    toast.addEventListener('animationend', () => {
+      toast.remove();
+    }, { once: true });
+  };
+  
+  const timer = setTimeout(dismiss, duration);
+  
+  // Manual dismiss on close button click
+  toast.querySelector('.toast-close').addEventListener('click', () => {
+    clearTimeout(timer);
+    dismiss();
+  });
+  
+  // Pause timer on hover
+  toast.addEventListener('mouseenter', () => clearTimeout(timer));
+  toast.addEventListener('mouseleave', () => {
+    const remainingTimer = setTimeout(dismiss, 1000);
+    toast.dataset.remainingTimer = remainingTimer;
+  });
+}
+
+
 
 // Initialize
 async function init() {
@@ -72,10 +136,40 @@ async function init() {
   await sketchEngine.loadCatalog();
   console.log('[Kaleidosync] Sketch engine loaded, catalog:', sketchEngine.getCatalog()?.count);
 
-  // Load first sketch BEFORE initializing renderer (so dropdown is populated even if WebGL fails)
-  sketchEngine.selectSketch(0);
+  // Run shader validation (non-blocking, fail gracefully)
+  const sketches = sketchEngine.getSketches();
+  if (sketches.length > 0) {
+    try {
+      shaderValidationResults = await validateAllShaders(sketches, KaleidoGLSL.all);
+      const summary = getValidationSummary(shaderValidationResults);
+      console.log('[Kaleidosync] Shader validation summary:', summary);
+      
+      // Update UI to mark failed sketches
+      updateSketchUIWithValidation();
+    } catch (err) {
+      console.warn('[Kaleidosync] Shader validation encountered an error (non-fatal):', err);
+      shaderValidationResults = { total: sketches.length, passed: 0, failed: 0, errors: [], skipped: [], details: [] };
+    }
+  }
+
+  // Load saved settings
+  const savedSketchIndex = await window.kaleidosync.settings.get('lastSketchIndex');
+  const savedVariantIndex = await window.kaleidosync.settings.get('lastVariantIndex');
+  const savedAudioDeviceId = await window.kaleidosync.settings.get('lastAudioDeviceId');
+
+  // Select saved sketch or first sketch
+  const validSketchIndex = Math.min(savedSketchIndex || 0, sketches.length - 1);
+  sketchEngine.selectSketch(validSketchIndex);
+  
+  // Restore variant index if valid for current sketch
+  if (sketchEngine.currentSketch) {
+    const variantCount = sketchEngine.currentSketch.variants.length;
+    const validVariantIndex = Math.min(savedVariantIndex || 0, variantCount - 1);
+    sketchEngine.selectVariant(validVariantIndex);
+  }
+  
   updateSketchUI();
-  console.log('[Kaleidosync] First sketch selected, UI updated');
+  console.log('[Kaleidosync] Restored sketch:', validSketchIndex, 'variant:', sketchEngine.currentVariantIndex);
 
   // Initialize renderer
   try {
@@ -89,7 +183,7 @@ async function init() {
   }
 
   // Load audio sources
-  await loadAudioSources();
+  await loadAudioSources(savedAudioDeviceId);
 
   // Surface capture-process crashes in the UI instead of dying silently. The
   // main process forwards AudioCapture 'error' events here; without this the
@@ -110,7 +204,7 @@ async function init() {
   console.log('[Kaleidosync] Ready');
 }
 
-async function loadAudioSources() {
+async function loadAudioSources(savedDeviceId) {
   try {
     const sources = await window.kaleidosync.audio.enumerateDevices();
     populateAudioSourceSelect(sources);
@@ -131,26 +225,35 @@ async function loadAudioSources() {
         );
       }
     }
-    // Prefer Spotify specifically, then any application source, then system monitor
-    const spotifySource = sources.find(s => s.name.toLowerCase().includes('spotify'));
-    const appSource = spotifySource || sources.find(s => s.type === 'application');
-    if (appSource) {
-      selectAudioSource(appSource.id, appSource.name);
-      if (spotifySource) {
-        console.log('[Kaleidosync] Spotify detected, auto-starting capture...');
-        // Small delay to let the UI settle
-        setTimeout(() => startAudioCapture(), 500);
+    // Prefer saved device, then Spotify specifically, then any application source, then system monitor
+    let selectedSource = null;
+    if (savedDeviceId) {
+      selectedSource = sources.find(s => s.id === savedDeviceId);
+    }
+    if (!selectedSource) {
+      const spotifySource = sources.find(s => s.name.toLowerCase().includes('spotify'));
+      const appSource = spotifySource || sources.find(s => s.type === 'application');
+      if (appSource) {
+        selectedSource = appSource;
+        if (spotifySource) {
+          console.log('[Kaleidosync] Spotify detected, auto-starting capture...');
+          setTimeout(() => startAudioCapture(), 500);
+        }
       }
-    } else {
+    }
+    if (!selectedSource) {
       const monitorSource = sources.find(s => s.type === 'monitor');
       if (monitorSource) {
-        selectAudioSource(monitorSource.id, monitorSource.name);
+        selectedSource = monitorSource;
       }
       // No app source found yet. Spotify (and other MPRIS/PipeWire apps) is
       // often opened AFTER Kaleidosync starts, so its PipeWire node isn't
       // registered on the first enumeration. Retry in the background so the
       // source list populates as soon as the app comes up.
       retryAudioSourceDiscovery();
+    }
+    if (selectedSource) {
+      selectAudioSource(selectedSource.id, selectedSource.name);
     }
   } catch (err) {
     console.error('[Kaleidosync] Failed to load audio sources:', err);
@@ -234,6 +337,26 @@ function applyCurrentSketch() {
   renderer.setUniforms(sketchEngine.getCurrentUniforms());
 }
 
+// Update sketch UI with validation results (mark failed sketches)
+function updateSketchUIWithValidation() {
+  if (!shaderValidationResults) return;
+  
+  const failedIds = new Set(shaderValidationResults.errors.map(e => e.sketchId));
+  
+  // Update sketch select options to show validation status
+  const options = sketchSelect.querySelectorAll('option');
+  options.forEach(option => {
+    const index = parseInt(option.value);
+    if (isNaN(index)) return;
+    const sketches = sketchEngine.getSketches();
+    const sketch = sketches[index];
+    if (sketch && failedIds.has(sketch.id)) {
+      option.textContent = option.textContent + ' ⚠️ (shader error)';
+      option.style.color = '#ff6b6b';
+    }
+  });
+}
+
 function updateSketchUI() {
   if (!sketchEngine.currentSketch) return;
 
@@ -247,6 +370,9 @@ function updateSketchUI() {
     sketchSelect.appendChild(option);
   });
   sketchSelect.value = sketches.findIndex(s => s.id === sketchEngine.currentSketch.id);
+
+  // Apply validation markers if available
+  updateSketchUIWithValidation();
 
   // Update variant select
   const variants = sketchEngine.getVariantList();
@@ -264,7 +390,7 @@ function updateSketchUI() {
 // mid-capture). Shared by startAudioCapture's catch and the audio:error path.
 function handleCaptureFailure(message) {
   audioCapturing = false;
-    if (analyticsCleanup) { analyticsCleanup(); analyticsCleanup = null; }
+  if (analyticsCleanup) { analyticsCleanup(); analyticsCleanup = null; }
   stopMprisMetadataPolling();
   playbackControls.classList.add('hidden');
   hiddenModeControls.classList.add('hidden');
@@ -272,13 +398,13 @@ function handleCaptureFailure(message) {
   btnAudioStart.classList.remove('hidden');
   btnAudioStop.classList.add('hidden');
   btnAudioStart.disabled = false;
-  alert('Audio capture failed: ' + message);
+  showToast('Audio capture failed: ' + message, 'error', 5000);
 }
 
 async function startAudioCapture() {
   const sourceId = audioDeviceSelect.value;
   if (!sourceId) {
-    alert('Please select an audio source first');
+    showToast('Please select an audio source first', 'warning', 4000);
     return;
   }
 
@@ -307,7 +433,6 @@ async function startAudioCapture() {
 }
 
 let mprisMetadataInterval = null;
-let analyticsCleanup = null;
 let mprisMetadataRetryCount = 0;
 const MPRIS_MAX_RETRIES = 12;
 
@@ -504,33 +629,38 @@ function animate(now = performance.now()) {
 
 function setupEventListeners() {
   // Sketch selection
-  sketchSelect.addEventListener('change', (e) => {
+  sketchSelect.addEventListener('change', async (e) => {
     const index = parseInt(e.target.value);
     sketchEngine.selectSketch(index);
+    await saveCurrentSketchIndex();
     updateSketchUI();
     if (renderer) applyCurrentSketch();
   });
 
-  variantSelect.addEventListener('change', (e) => {
+  variantSelect.addEventListener('change', async (e) => {
     const index = parseInt(e.target.value);
     sketchEngine.selectVariant(index);
+    await window.kaleidosync.settings.set('lastVariantIndex', index);
     if (renderer) applyCurrentSketch();
   });
 
-  btnPrev.addEventListener('click', () => {
+  btnPrev.addEventListener('click', async () => {
     sketchEngine.selectPreviousSketch();
+    await saveCurrentSketchIndex();
     updateSketchUI();
     if (renderer) applyCurrentSketch();
   });
 
-  btnNext.addEventListener('click', () => {
+  btnNext.addEventListener('click', async () => {
     sketchEngine.selectNextSketch();
+    await saveCurrentSketchIndex();
     updateSketchUI();
     if (renderer) applyCurrentSketch();
   });
 
-  btnRandom.addEventListener('click', () => {
+  btnRandom.addEventListener('click', async () => {
     sketchEngine.selectRandomSketch();
+    await saveCurrentSketchIndex();
     updateSketchUI();
     if (renderer) applyCurrentSketch();
   });
@@ -539,15 +669,17 @@ function setupEventListeners() {
     sketchEngine.magicTween(500, 0.7);
   });
 
-  btnPrevVariant.addEventListener('click', () => {
+  btnPrevVariant.addEventListener('click', async () => {
     sketchEngine.selectPreviousVariant();
     variantSelect.value = sketchEngine.currentVariantIndex;
+    await window.kaleidosync.settings.set('lastVariantIndex', sketchEngine.currentVariantIndex);
     if (renderer) applyCurrentSketch();
   });
 
-  btnNextVariant.addEventListener('click', () => {
+  btnNextVariant.addEventListener('click', async () => {
     sketchEngine.selectNextVariant();
     variantSelect.value = sketchEngine.currentVariantIndex;
+    await window.kaleidosync.settings.set('lastVariantIndex', sketchEngine.currentVariantIndex);
     if (renderer) applyCurrentSketch();
   });
 
@@ -666,27 +798,32 @@ function setupEventListeners() {
     switch (e.key) {
       case 'ArrowLeft':
         sketchEngine.selectPreviousSketch();
+        saveCurrentSketchIndex();
         updateSketchUI();
         if (canApplySketch()) applyCurrentSketch();
         break;
       case 'ArrowRight':
         sketchEngine.selectNextSketch();
+        saveCurrentSketchIndex();
         updateSketchUI();
         if (canApplySketch()) applyCurrentSketch();
         break;
       case 'ArrowUp':
         sketchEngine.selectPreviousVariant();
         variantSelect.value = sketchEngine.currentVariantIndex;
+        window.kaleidosync.settings.set('lastVariantIndex', sketchEngine.currentVariantIndex);
         if (canApplySketch()) applyCurrentSketch();
         break;
       case 'ArrowDown':
         sketchEngine.selectNextVariant();
         variantSelect.value = sketchEngine.currentVariantIndex;
+        window.kaleidosync.settings.set('lastVariantIndex', sketchEngine.currentVariantIndex);
         if (canApplySketch()) applyCurrentSketch();
         break;
       case 'r':
       case 'R':
         sketchEngine.selectRandomSketch();
+        saveCurrentSketchIndex();
         updateSketchUI();
         if (canApplySketch()) applyCurrentSketch();
         break;
@@ -702,6 +839,14 @@ function setupEventListeners() {
       case 'U':
         btnUIToggle.click();
         break;
+    }
+  });
+
+  // Audio device selection
+  audioDeviceSelect.addEventListener('change', (e) => {
+    const deviceId = e.target.value;
+    if (deviceId) {
+      window.kaleidosync.settings.set('lastAudioDeviceId', deviceId);
     }
   });
 

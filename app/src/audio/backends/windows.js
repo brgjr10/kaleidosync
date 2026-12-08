@@ -291,7 +291,7 @@ export class WindowsBackend {
     this._onPlayback = null;
   }
 
-  async getMetadata() {
+  getMetadata() {
     if (this.sessions.length === 0) return null;
     const session = this._sessionForSource();
     if (!session) return null;

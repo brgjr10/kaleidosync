@@ -266,6 +266,116 @@
         padding: 8px 12px;
       }
     }
+
+    /* Toast Notifications */
+    .toast-container {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 2000;
+      pointer-events: none;
+    }
+    .toast {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 16px;
+      background: rgba(0, 0, 0, 0.9);
+      border-radius: 8px;
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+      animation: toast-slide-up 0.3s ease-out;
+      pointer-events: auto;
+      max-width: 480px;
+      min-width: 280px;
+    }
+    .toast.hidden {
+      display: none !important;
+    }
+    .toast.removing {
+      animation: toast-slide-down 0.25s ease-in forwards;
+    }
+    @keyframes toast-slide-up {
+      from {
+        opacity: 0;
+        transform: translateY(20px) scale(0.95);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+    @keyframes toast-slide-down {
+      from {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+      to {
+        opacity: 0;
+        transform: translateY(10px) scale(0.95);
+      }
+    }
+    .toast-icon {
+      flex-shrink: 0;
+      font-size: 16px;
+      line-height: 1;
+    }
+    .toast-message {
+      flex: 1;
+      font-size: 13px;
+      line-height: 1.4;
+      color: #fff;
+      word-break: break-word;
+    }
+    .toast-close {
+      flex-shrink: 0;
+      background: none;
+      border: none;
+      color: rgba(255, 255, 255, 0.5);
+      cursor: pointer;
+      padding: 4px;
+      font-size: 16px;
+      line-height: 1;
+      border-radius: 4px;
+      transition: color 0.15s ease, background 0.15s ease;
+    }
+    .toast-close:hover {
+      color: #fff;
+      background: rgba(255, 255, 255, 0.1);
+    }
+    .toast--error {
+      border-left: 3px solid #ff4455;
+    }
+    .toast--error .toast-icon { color: #ff4455; }
+    .toast--warning {
+      border-left: 3px solid #ffcc00;
+    }
+    .toast--warning .toast-icon { color: #ffcc00; }
+    .toast--info {
+      border-left: 3px solid #00aaff;
+    }
+    .toast--info .toast-icon { color: #00aaff; }
+    .toast--success {
+      border-left: 3px solid #00cc66;
+    }
+    .toast--success .toast-icon { color: #00cc66; }
+    @media (max-width: 768px) {
+      .toast-container {
+        left: 12px;
+        right: 12px;
+        bottom: 12px;
+        transform: none;
+      }
+      .toast {
+        min-width: 0;
+        max-width: none;
+      }
+    }
   </style>
 </head>
 <body>
@@ -365,6 +475,9 @@
       </div>
     </div>
 
+
+    <!-- Toast Notifications Container -->
+    <div class="toast-container" id="toast-container"></div>
     <!-- Hidden mode overlay - auto-hide controls at bottom center -->
     <div class="hidden-mode-controls hidden" id="hidden-mode-controls">
 <div class="hidden-track-info" id="hidden-track-info">

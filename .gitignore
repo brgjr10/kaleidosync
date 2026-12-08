@@ -6,3 +6,8 @@ dist/
 # Playwright smoke-test output
 test-results/
 playwright-report/
+# Build artifacts
+app/*.bundle.js
+app/*.bundle.cjs
+app/*.bundle.js.map
+app/*.bundle.cjs.map

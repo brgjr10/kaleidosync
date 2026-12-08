@@ -22,6 +22,10 @@
   ],
   "exclude": [
     "node_modules",
-    "dist"
+    "dist",
+    "app/*.bundle.js",
+    "app/*.bundle.cjs",
+    "app/*.bundle.js.map",
+    "app/*.bundle.cjs.map"
   ]
 }
