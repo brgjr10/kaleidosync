@@ -104,6 +104,10 @@ class AudioCapture extends EventEmitter {
     this.beatCount = 0;
     this.lastBeatTimeMs = 0;
 
+    // Beat pulse smoothing (attack/release for epilepsy-safe soft pulsing)
+    this.beatPulse = 0;
+    this.beatPulseTarget = 0;
+
     // Tempo tracking (smoothed, range-folded BPM for stream speed)
     this.tempo = 0;
 
@@ -663,6 +667,18 @@ class AudioCapture extends EventEmitter {
 
     this.state.level = volume;
     this.state.tapped = true;
+
+    // Beat pulse with attack/release smoothing (soft pulse instead of hard strobe)
+    // Attack: fast rise to 1 on beat, Release: slow decay over ~150ms
+    const beatAttack = 0.6;   // ~5 frames at 60fps to reach peak
+    const beatRelease = 0.02; // ~150ms to decay
+    // Use raw beat from updateBpm (called earlier) to trigger pulse
+    if (this.state.beat === 1) {
+      this.beatPulseTarget = 1;
+    }
+    const beatAlpha = this.beatPulseTarget > this.beatPulse ? beatAttack : beatRelease;
+    this.beatPulse += (this.beatPulseTarget - this.beatPulse) * beatAlpha;
+    this.state.beat = this.beatPulse;
   }
 
   sampleVolume(windowSize) {
@@ -721,6 +737,8 @@ class AudioCapture extends EventEmitter {
     this.beatCount = 0;
     this.lastBeatTimeMs = 0;
     this.tempo = 0;
+    this.beatPulse = 0;
+    this.beatPulseTarget = 0;
     this.silenceFrameCount = 0;
     this.framesProcessed = 0;
     this.calibrated = false;
