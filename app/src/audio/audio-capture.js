@@ -54,7 +54,13 @@ class AudioCapture extends EventEmitter {
       definitions: [2.5, 0.09],
       frameRate: 60,
       sampleRate: 48000,
-      channels: 2
+      channels: 2,
+      // Tempo config
+      speedAt120: 4.5,       // stream units/sec at 120 BPM (scales linearly with BPM)
+      loudBoost: 0.15,       // +/- fraction of speed from loudness (0 = BPM only)
+      bpmMin: 80,            // detected BPM folded (x2 or /2) into this range
+      bpmMax: 160,           // to cancel half-time / double-time misreads
+      tempoSmoothing: 1.5    // seconds; how slowly the tempo estimate is followed
     };
 
     // Silence threshold - will be calibrated on first frames
@@ -70,8 +76,6 @@ class AudioCapture extends EventEmitter {
     this.silenceFrameCount = 0;
     this.SUSTAINED_SILENCE_FRAMES = 30; // ~500ms at 60fps
 
-    // Stream decay factor - applied each frame when silent to bring stream back to 0
-    this.STREAM_DECAY = 0.95;
     // Volume decay factor for silent frames
     this.VOLUME_DECAY = 0.9;
     // Bass/treble decay factor for silent frames
@@ -84,18 +88,14 @@ class AudioCapture extends EventEmitter {
 
     // Persistent per-frame bass/treble filter state (no growing buffer)
     this.bassLpState = 0;
-    this.bassLpAlpha = 0;
     this.trebleHpState = 0;
     this.trebleHpInput1 = 0;
-    this.trebleHpAlpha = 0;
-    this.trebleHp2State = 0;
-    this.trebleHp2Input1 = 0;
     this.bassPeak = 0;
     this.treblePeak = 0;
 
-    // Frequency analysis buffer - accumulate frames for adequate sample size
-    this.freqBuffer = [];
-    this.FREQ_MIN_FRAMES = 128;
+    // Ring buffer for incoming PCM data - avoids Buffer.concat GC pressure
+    this._pcmBuffer = Buffer.alloc(4096 * 4); // 4 chunks max
+    this._pcmBufferLen = 0;
 
     // BPM / beat detection
     this.bpm = 0;
@@ -104,8 +104,18 @@ class AudioCapture extends EventEmitter {
     this.beatCount = 0;
     this.lastBeatTimeMs = 0;
 
+    // Beat pulse smoothing (attack/release for epilepsy-safe soft pulsing)
+    this.beatPulse = 0;
+    this.beatPulseTarget = 0;
+
+    // Tempo tracking (smoothed, range-folded BPM for stream speed)
+    this.tempo = 0;
+
     // Track if we've ever seen real signal (for gating)
     this.hasSeenSignal = false;
+
+    // Last process time for dt calculation
+    this.lastProcessTime = 0;
   }
 
   async init() {
@@ -284,13 +294,24 @@ class AudioCapture extends EventEmitter {
     proc.__kaleidoAttached = true;
 
     proc.stdout.on('data', (data) => {
-      if (!this._buffer) this._buffer = Buffer.alloc(0);
-      this._buffer = Buffer.concat([this._buffer, data]);
+      // Ring buffer: copy incoming data, process full chunks in place
+      const free = this._pcmBuffer.length - this._pcmBufferLen;
+      if (data.length > free) {
+        // Expand buffer if needed (rare)
+        const newBuf = Buffer.alloc(this._pcmBuffer.length + data.length + 4096);
+        this._pcmBuffer.copy(newBuf, 0, 0, this._pcmBufferLen);
+        this._pcmBuffer = newBuf;
+      }
+      data.copy(this._pcmBuffer, this._pcmBufferLen);
+      this._pcmBufferLen += data.length;
+
       const chunkSize = 4096;
-      while (this._buffer.length >= chunkSize) {
-        const frame = this._buffer.subarray(0, chunkSize);
-        this._buffer = this._buffer.subarray(chunkSize);
+      while (this._pcmBufferLen >= chunkSize) {
+        const frame = this._pcmBuffer.subarray(0, chunkSize);
         this.processAudioFrame(frame);
+        // Shift remaining data to start (memmove)
+        this._pcmBuffer.copy(this._pcmBuffer, 0, chunkSize, this._pcmBufferLen);
+        this._pcmBufferLen -= chunkSize;
       }
     });
 
@@ -345,7 +366,7 @@ class AudioCapture extends EventEmitter {
       stopProcess(this.process);
       this.process = null;
     }
-    this._buffer = Buffer.alloc(0);
+    this._pcmBufferLen = 0;
     this.isCapturing = false;
     this.stopAnalyticsEmission();
     this.backend.stopPolling();
@@ -435,11 +456,11 @@ class AudioCapture extends EventEmitter {
 
     if (shouldGate) {
       this.state.volume = 0;
-      this.state.stream = 0;
       this.state.level = 0;
       this.state.tapped = true;
       this.state.bass = 0;
       this.state.treble = 0;
+      // Don't reset stream - keep position so visual resumes smoothly
       return;
     }
 
@@ -480,10 +501,9 @@ class AudioCapture extends EventEmitter {
       this.hasSeenSignal = true;
     }
 
-    // If sustained silence detected, force all state to zero
+    // If sustained silence detected, force volume/bands to zero (keep stream position)
     if (this.silenceFrameCount >= this.SUSTAINED_SILENCE_FRAMES) {
       this.state.volume = 0;
-      this.state.stream = 0;
       this.state.level = 0;
       this.state.bass = 0;
       this.state.treble = 0;
@@ -499,11 +519,10 @@ class AudioCapture extends EventEmitter {
       return;
     }
 
-    // Early return for silent frames: apply decay, skip all analysis
+    // Early return for silent frames: decay volume/bands, but keep stream position (gate stops advance)
     if (isSilent) {
       // Decay existing state with hard clamping
       this.state.volume = this._clampZero(this.state.volume * this.VOLUME_DECAY);
-      this.state.stream = this._clampZero(this.state.stream * this.STREAM_DECAY);
       this.state.bass = this._clampZero(this.state.bass * this.BAND_DECAY);
       this.state.treble = this._clampZero(this.state.treble * this.BAND_DECAY);
       this.state.level = 0;
@@ -610,13 +629,56 @@ class AudioCapture extends EventEmitter {
 
     this.state.volume = this.state.volume * 0.7 + clampedRaw * 0.3;
 
-    this.state.stream = this.state.stream * 0.995 + Math.pow(clampedRaw, 0.75) / 15;
-    this.state.stream = Math.min(10, this.state.stream);
-    this.state.stream = Math.max(0.01, this.state.stream);
-    this.state.stream = Number(this.state.stream.toFixed(3));
+    // Tempo-based stream advance
+    const now = performance.now();
+    const dt = this.lastProcessTime > 0 ? (now - this.lastProcessTime) / 1000 : 1 / this.config.frameRate;
+    this.lastProcessTime = now;
+
+    // Fold detected BPM into sane range [bpmMin, bpmMax] to cancel half/double-time misreads
+    let bpm = this.bpm;
+    if (bpm > 0) {
+      while (bpm > this.config.bpmMax) bpm /= 2;
+      while (bpm < this.config.bpmMin) bpm *= 2;
+    }
+
+    // Smooth tempo estimate so wobble doesn't change speed
+    if (bpm > 0) {
+      if (this.tempo === 0) {
+        this.tempo = bpm;
+      } else {
+        const alpha = 1 - Math.exp(-dt / this.config.tempoSmoothing);
+        this.tempo += (bpm - this.tempo) * alpha;
+      }
+    }
+    const tempo = this.tempo || 120;
+
+    // Gate: stop stream drift when audio is silent/paused (use MIN_SIGNAL_VOLUME threshold)
+    const gate = this.state.volume > MIN_SIGNAL_VOLUME ? 1 : 0;
+
+    // Base speed from tempo (speedAt120 at 120 BPM, scales linearly)
+    const baseSpeed = this.config.speedAt120 * (tempo / 120);
+    // Mild loudness boost on top of tempo
+    const loudBoost = this.config.loudBoost * baseSpeed * Math.min(1, this.state.volume * 5);
+    const speed = baseSpeed + loudBoost;
+
+    if (gate > 0) {
+      this.state.stream += speed * dt;
+    }
 
     this.state.level = volume;
     this.state.tapped = true;
+
+    // Beat pulse with attack/release smoothing (soft pulse instead of hard strobe)
+    // Attack: fast rise to 1 on beat, Release: slow decay over ~150ms
+    const beatAttack = 0.6;   // ~5 frames at 60fps to reach peak
+    const beatRelease = 0.02; // ~150ms to decay
+    // Use raw beat from updateBpm (called earlier) to trigger pulse
+    if (this.state.beat === 1) {
+      this.beatPulseTarget = 1;
+    }
+    const beatAlpha = this.beatPulseTarget > this.beatPulse ? beatAttack : beatRelease;
+    this.beatPulse += (this.beatPulseTarget - this.beatPulse) * beatAlpha;
+    this.state.beat = this.beatPulse;
   }
 
   sampleVolume(windowSize) {
@@ -674,12 +736,16 @@ class AudioCapture extends EventEmitter {
     this.lastBeatEnergy = 0;
     this.beatCount = 0;
     this.lastBeatTimeMs = 0;
+    this.tempo = 0;
+    this.beatPulse = 0;
+    this.beatPulseTarget = 0;
     this.silenceFrameCount = 0;
     this.framesProcessed = 0;
     this.calibrated = false;
     this.calibrationFrames = 0;
     this.calibrationRmsSum = 0;
     this.hasSeenSignal = false;
+    this.lastProcessTime = 0;
   }
 
   // BPM / beat detection using bass energy envelope
@@ -756,6 +822,7 @@ class AudioCapture extends EventEmitter {
   debugLog() {
     console.log(
       '[AudioCapture] debug bpm=', this.bpm,
+      'tempo=', this.tempo,
       'bass=', this.state.bass,
       'treble=', this.state.treble,
       'beat=', this.state.beat,
@@ -774,7 +841,8 @@ class AudioCapture extends EventEmitter {
       treble: this.state.treble || 0,
       bpm: this.bpm || 0,
       beat: this.state.beat || 0,
-      beatProgress: this.state.beatProgress || 0
+      beatProgress: this.state.beatProgress || 0,
+      tempo: this.tempo || 0
     };
   }
 }

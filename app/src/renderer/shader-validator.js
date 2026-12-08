@@ -1,6 +1,6 @@
 /**
  * Shader Validator - Headless shader compilation at startup to catch errors early
- * Uses Three.js WebGLRenderer with a tiny offscreen canvas (1x1)
+ * Uses a SINGLE shared WebGLRenderer to avoid context limit issues
  */
 
 import * as THREE from 'three';
@@ -19,6 +19,70 @@ const FRAGMENT_DEFS = [
   '#define TWO_PI 2. * PI',
   'varying vec2 vUv;'
 ].join('\n');
+
+// Shared validator renderer (created lazily, reused for all validations)
+let _sharedValidatorRenderer = null;
+let _sharedCanvas = null;
+let _sharedScene = null;
+let _sharedCamera = null;
+let _sharedGeometry = null;
+
+function getSharedValidatorResources() {
+  if (_sharedValidatorRenderer) {
+    return {
+      renderer: _sharedValidatorRenderer,
+      scene: _sharedScene,
+      camera: _sharedCamera,
+      geometry: _sharedGeometry
+    };
+  }
+
+  _sharedCanvas = document.createElement('canvas');
+  _sharedCanvas.width = 1;
+  _sharedCanvas.height = 1;
+
+  _sharedValidatorRenderer = new THREE.WebGLRenderer({
+    canvas: _sharedCanvas,
+    antialias: false,
+    alpha: false,
+    preserveDrawingBuffer: false,
+    powerPreference: 'high-performance'
+  });
+  _sharedValidatorRenderer.setSize(1, 1, false);
+
+  _sharedScene = new THREE.Scene();
+  _sharedCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+  _sharedGeometry = new THREE.BufferGeometry();
+  _sharedGeometry.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0], 3));
+  _sharedGeometry.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 1, 1], 2));
+  _sharedGeometry.setIndex([0, 1, 2, 2, 1, 3]);
+
+  return {
+    renderer: _sharedValidatorRenderer,
+    scene: _sharedScene,
+    camera: _sharedCamera,
+    geometry: _sharedGeometry
+  };
+}
+
+function cleanupValidatorResources() {
+  if (_sharedValidatorRenderer) {
+    try {
+      _sharedValidatorRenderer.dispose();
+    } catch (e) {
+      // Ignore
+    }
+    _sharedValidatorRenderer = null;
+  }
+  if (_sharedCanvas) _sharedCanvas = null;
+  if (_sharedScene) _sharedScene = null;
+  if (_sharedCamera) _sharedCamera = null;
+  if (_sharedGeometry) {
+    try { _sharedGeometry.dispose(); } catch (e) { /* ignore */ }
+    _sharedGeometry = null;
+  }
+}
 // Known boolean uniform names that shaders commonly reference.
 // These may not exist in every variant, but their tween helpers
 // (warpTween, warpTweenProgress, etc.) are expected by shader code.
@@ -201,37 +265,17 @@ function validateShader(sketch, variantIndex, glslUtils) {
   const shaderCode = sketch.shader;
   const variant = sketch.variants[variantIndex];
   
-  // Create a minimal offscreen canvas (1x1)
-  const canvas = document.createElement('canvas');
-  canvas.width = 1;
-  canvas.height = 1;
+  // Use shared validator resources to avoid context limit
+  const { renderer: webglRenderer, scene, camera, geometry } = getSharedValidatorResources();
   
-  let webglRenderer = null;
-  let scene = null;
-  let camera = null;
   let material = null;
   let mesh = null;
   
   try {
-    // Create WebGL renderer with offscreen canvas
-    webglRenderer = new THREE.WebGLRenderer({
-      canvas,
-      antialias: false,
-      alpha: false,
-      preserveDrawingBuffer: false,
-      powerPreference: 'high-performance'
-    });
-    
-    webglRenderer.setSize(1, 1, false);
-    
-    scene = new THREE.Scene();
-    camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-    
-    // Full-screen quad geometry
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0], 3));
-    geometry.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 1, 1], 2));
-    geometry.setIndex([0, 1, 2, 2, 1, 3]);
+    // Clear scene from previous validation
+    while (scene.children.length > 0) {
+      scene.remove(scene.children[0]);
+    }
     
     // Build internal uniforms (same as Renderer)
     const uniforms = {
@@ -353,11 +397,10 @@ function validateShader(sketch, variantIndex, glslUtils) {
     };
     
   } finally {
-    // Cleanup
+    // Cleanup per-validation resources (NOT the shared renderer)
     try {
       if (material) material.dispose();
       if (mesh) mesh.geometry.dispose();
-      if (webglRenderer) webglRenderer.dispose();
     } catch (e) {
       // Ignore cleanup errors
     }
@@ -416,6 +459,9 @@ export async function validateAllShaders(sketches, glslUtils = KaleidoGLSL.all) 
   
   const elapsed = (performance.now() - startTime).toFixed(2);
   console.log(`[ShaderValidator] Validation complete in ${elapsed}ms: ${results.passed}/${results.total} passed, ${results.failed} failed, ${results.skipped.length} skipped`);
+  
+  // Cleanup shared validator resources
+  cleanupValidatorResources();
   
   return results;
 }
