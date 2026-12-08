@@ -1,0 +1,241 @@
+name: CodeQL Scan & Auto Issues
+
+# Static analysis for the Kaleidosync desktop app (JavaScript/TypeScript).
+#
+# - CodeQL (security-extended + security-and-quality) -> code scanning (Security tab)
+# - Semgrep (--config auto)                            -> code scanning (Security tab)
+# - Every SARIF finding is also mirrored into a GitHub Issue, one issue per
+#   finding. Re-runs UPDATE the same issue (fingerprint match) instead of
+#   opening duplicates, and issues whose finding is gone are auto-closed.
+#
+# Code scanning (the Security tab) is free on public repositories. On a private
+# repository the CodeQL steps require GitHub Advanced Security; without it the
+# analyze/upload steps fail, which is why they are the only steps that matter
+# for the Security tab — the issue step below still works from the SARIF files.
+
+on:
+  push:
+    branches: [ main, master ]
+  schedule:
+    - cron: '0 9 * * 1' # Mondays 09:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  security-events: write
+  actions: read
+
+# Never run two scans at once: concurrent runs could race to open the same
+# issue for the same fingerprint.
+concurrency:
+  group: codeql-auto-issues
+  cancel-in-progress: false
+
+jobs:
+  analyze:
+    name: CodeQL + Semgrep
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # actions/checkout@v4
+
+      # JavaScript/TypeScript is interpreted, so build-mode MUST be `none`.
+      # (autobuild is only for compiled languages and would fail here.)
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: javascript-typescript
+          build-mode: none
+          queries: security-extended,security-and-quality
+          config-file: .github/codeql/codeql-config.yml
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:javascript-typescript"
+          output: results
+          upload: true
+
+      # Optional extra coverage. `--config auto` fetches the community ruleset
+      # from semgrep.dev (needs network). Never fails the job.
+      - name: Semgrep scan (extra coverage)
+        if: always()
+        run: |
+          python -m pip install --quiet --disable-pip-version-check semgrep
+          semgrep scan --config .semgrep.yml --sarif --output results/semgrep.sarif || true
+
+      - name: Upload Semgrep SARIF to code scanning
+        if: always() && hashFiles('results/semgrep.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: results/semgrep.sarif
+          category: semgrep
+          wait-for-processing: true
+
+      # Mirror every finding in results/*.sarif into an upserted GitHub Issue.
+      - name: Create or update GitHub issues from SARIF
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const crypto = require('crypto');
+
+            const LABEL = 'automated-scan';
+            const MARKER = '<!-- kaleidosync-autoscan -->';
+            const sha = (str) => crypto.createHash('sha1').update(str).digest('hex').slice(0, 16);
+
+            // ---- 1. Flatten every SARIF result into a finding ----------------
+            const resultsDir = 'results';
+            let files = [];
+            try {
+              files = fs.readdirSync(resultsDir).filter(f => f.endsWith('.sarif'));
+            } catch (e) {
+              core.info(`No SARIF files in ${resultsDir}: ${e.message}`);
+            }
+
+            // Ignore generated/vendor/demo files that are not actionable source.
+            const ignoreUri = (uri) =>
+              uri === 'index.html' ||
+              uri === 'app/renderer.bundle.js' ||
+              uri === 'app/renderer.bundle.js.map' ||
+              uri === 'app/preload.bundle.cjs' ||
+              uri === 'app/preload.bundle.cjs.map' ||
+              uri === '.github/workflows/build-releases.js' ||
+              /^app\/audio\/backends\//.test(uri) ||
+              /^node_modules\//.test(uri) ||
+              /^dist\//.test(uri);
+
+            const findings = [];
+            for (const file of files) {
+              let sarif;
+              try {
+                sarif = JSON.parse(fs.readFileSync(`${resultsDir}/${file}`, 'utf8'));
+              } catch (e) {
+                core.warning(`Skipping unreadable SARIF ${file}: ${e.message}`);
+                continue;
+              }
+              for (const run of sarif.runs || []) {
+                const rules = {};
+                for (const r of (run.tool && run.tool.driver && run.tool.driver.rules) || []) {
+                  rules[r.id] = r;
+                }
+                for (const res of run.results || []) {
+                  const ruleId = res.ruleId || 'unknown-rule';
+                  const rule = rules[ruleId] || {};
+                  const loc = (res.locations && res.locations[0] && res.locations[0].physicalLocation) || {};
+                  const uri = (loc.artifactLocation && loc.artifactLocation.uri) || '(unknown file)';
+                  if (ignoreUri(uri)) continue;
+                  const startLine = (loc.region && loc.region.startLine) || 0;
+                  const msg = (res.message && res.message.text) || rule.shortDescription || ruleId;
+                  const level = res.level || (rule.defaultConfiguration && rule.defaultConfiguration.level) || 'warning';
+                  // Stable content fingerprint so reruns update the same issue.
+                  const fp = sha(`${ruleId}|${uri}|${startLine}|${msg}`);
+                  const helpUri = rule.helpUri || (res.rule && res.rule.helpUri) || '';
+                  findings.push({ ruleId, uri, startLine, msg, level, fp, helpUri, file });
+                }
+              }
+            }
+
+            // De-dupe within this run by fingerprint.
+            const byFp = new Map();
+            for (const f of findings) if (!byFp.has(f.fp)) byFp.set(f.fp, f);
+            core.info(`Scan produced ${byFp.size} unique actionable finding(s) across ${files.length} SARIF file(s).`);
+
+            // ---- 2. Load existing auto-scan issues (open and closed) ---------
+            const existingIssues = await github.paginate(github.rest.issues.listForRepo, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              labels: LABEL,
+              state: 'all',
+              per_page: 100
+            });
+
+            const markerRe = /<!--\s*kaleidosync-autoscan:fp=([0-9a-fA-F0-9:_-]+)\s*-->/;
+            const byFpIssues = new Map();
+            for (const issue of existingIssues) {
+              if (issue.pull_request) continue;
+              const m = (issue.body || '').match(markerRe);
+              if (!m) continue;
+              const fp = m[1];
+              if (!byFpIssues.has(fp)) byFpIssues.set(fp, []);
+              byFpIssues.get(fp).push(issue);
+            }
+
+            // ---- 3. Create or update (keep one open issue per fingerprint) ---
+            let created = 0, updated = 0, closed = 0;
+            const short = (u) => u.replace(/^.*?:\/\//, '');
+            for (const [fp, f] of byFp) {
+              const title = `[autoscan] ${f.ruleId} — ${short(f.uri)}:${f.startLine || '?'}`;
+              const body = [
+                MARKER,
+                `<!-- kaleidosync-autoscan:fp=${fp} -->`,
+                '',
+                `**Rule:** \`${f.ruleId}\`  `,
+                `**Severity:** ${f.level}  `,
+                `**Location:** \`${f.uri}:${f.startLine || '?'}\`  `,
+                f.helpUri ? `**Docs:** ${f.helpUri}  ` : '',
+                '',
+                '```',
+                f.msg,
+                '```',
+                '',
+                `_Source: \`${f.file}\` · updated ${new Date().toISOString()}_`
+              ].join('\n');
+
+              const matches = (byFpIssues.get(fp) || []).slice().sort((a,b) => a.number - b.number);
+              const openMatches = matches.filter(i => i.state === 'open');
+              const keeper = openMatches[openMatches.length - 1] || matches[matches.length - 1];
+              if (keeper) {
+                if (keeper.state !== 'open') {
+                  await github.rest.issues.update({
+                    owner: context.repo.owner, repo: context.repo.repo,
+                    issue_number: keeper.number, state: 'open', body, title
+                  });
+                  updated++;
+                } else if ((keeper.body || '') !== body || keeper.title !== title) {
+                  await github.rest.issues.update({
+                    owner: context.repo.owner, repo: context.repo.repo,
+                    issue_number: keeper.number, body, title
+                  });
+                  updated++;
+                }
+                for (const dup of openMatches) {
+                  if (dup.number === keeper.number) continue;
+                  await github.rest.issues.update({
+                    owner: context.repo.owner, repo: context.repo.repo,
+                    issue_number: dup.number, state: 'closed', state_reason: 'not_planned'
+                  });
+                  closed++;
+                }
+              } else {
+                await github.rest.issues.create({
+                  owner: context.repo.owner, repo: context.repo.repo,
+                  title, body, labels: [LABEL]
+                });
+                created++;
+              }
+              byFpIssues.delete(fp);
+            }
+
+            // ---- 4. Close issues for findings that are gone or ignored -------
+            for (const [, issues] of byFpIssues) {
+              for (const issue of issues) {
+                if (issue.state !== 'open') continue;
+                await github.rest.issues.update({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: issue.number,
+                  state: 'closed',
+                  state_reason: 'completed'
+                });
+                closed++;
+              }
+            }
+
+            core.summary
+              .addHeading('Auto-scan issue sync')
+              .addRaw(`Created **${created}**, updated **${updated}**, closed **${closed}**.`)
+              .write();

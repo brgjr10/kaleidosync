@@ -1,0 +1,81 @@
+{
+  "name": "kaleidosync-desktop",
+  "version": "2.0.0",
+  "description": "Standalone desktop app for Kaleidosync visuals synced to system audio",
+  "author": {
+    "name": "Brodie",
+    "email": "brgjr10@users.noreply.github.com"
+  },
+  "homepage": "https://github.com/brgjr10/kaleidosync",
+  "type": "module",
+  "main": "app/main.js",
+  "scripts": {
+    "dev": "electron .",
+    "build": "electron-builder",
+    "prebuild": "npm run bundle",
+    "bundle": "esbuild app/renderer.js --bundle --outfile=app/renderer.bundle.js --format=esm --platform=browser && esbuild app/preload.js --bundle --outfile=app/preload.bundle.cjs --format=cjs --platform=node --external:electron",
+    "build:native": "bash native/windows/build.sh",
+    "build:bundles": "node build-renderer.js && node build-preload.js",
+    "extract": "node extractor.js",
+    "lint": "eslint . --ext .js,.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/",
+    "test:smoke": "playwright test"
+  },
+  "dependencies": {
+    "d3-interpolate": "^3.0.1",
+    "electron-store": "^10.0.0",
+    "three": "^0.165.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@types/d3-interpolate": "^3.0.4",
+    "@types/electron-store": "^1.3.1",
+    "@types/three": "^0.187.0",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "eslint": "^8.57.0",
+    "typescript": "^7.0.2"
+  },
+  "build": {
+    "appId": "com.kaleidosync.desktop",
+    "productName": "Kaleidosync",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "app/**/*",
+      "assets/**/*",
+      "app/src/**/*",
+      "native/**/*",
+      "node_modules/**/*"
+    ],
+    "asarUnpack": [
+      "native/**/*",
+      "app/preload.bundle.cjs"
+    ],
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "AudioVideo",
+      "icon": "app/assets/icon.png"
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "app/assets/icon.png"
+    },
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "icon": "app/assets/icon.png"
+    }
+  }
+}
