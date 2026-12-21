@@ -36,7 +36,7 @@
     "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
     "eslint": "^8.57.0",
-    "typescript": "^7.0.2"
+    "typescript": "^7.1.2"
   },
   "build": {
     "appId": "com.kaleidosync.desktop",
